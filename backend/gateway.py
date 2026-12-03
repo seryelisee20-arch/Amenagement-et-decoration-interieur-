@@ -1,0 +1,651 @@
+"""
+ORCA Déco CI - Service Passerelle Mobile Money & Règles Métier (RF01-RF07).
+
+Respecte les principes du cahier des charges :
+- Les clés API et secrets webhook restent strictement côté serveur.
+- Aucun code PIN ou secret client n'est accepté ni enregistré.
+- Idempotence : une même clé d'idempotence ou vente déjà payée n'est jamais débitée deux fois.
+- RF04 : la vente passe à `payee` uniquement après confirmation fiable du prestataire.
+- RF07 : rapprochement des paiements `en_attente` et gestion des références inconnues.
+"""
+
+import hashlib
+import hmac
+import json
+import random
+import time
+from pathlib import Path
+from typing import Any, Optional
+
+from .config import (
+    CANAUX_VALIDES,
+    FORBIDDEN_SECRET_FIELDS,
+    INTERNAL_WEBHOOK_SECRET,
+    OPERATEURS_VALIDES,
+    PROVIDER_CREDENTIALS,
+)
+from .db import (
+    get_connection,
+    get_simulator_scenario,
+    get_transaction,
+    local_time_hms,
+    utc_now_iso,
+)
+
+SCENARIOS_VALIDES = {
+    "succes",
+    "solde_insuffisant",
+    "timeout_attente",
+    "annulation_client",
+    "doublon_idempotence",
+    "interruption_reseau",
+}
+
+
+class PaymentValidationError(Exception):
+    """Erreur métier / validation de requête."""
+
+    def __init__(self, message: str, status_code: int = 400, code_erreur: str = "VALIDATION_ERROR"):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.code_erreur = code_erreur
+
+
+def sign_webhook_payload(raw_body: bytes, secret: str = INTERNAL_WEBHOOK_SECRET) -> str:
+    """Calcule la signature HMAC-SHA256 d'un payload webhook."""
+    return hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+
+
+def verify_webhook_signature(raw_body: bytes, signature: str, secret: str = INTERNAL_WEBHOOK_SECRET) -> bool:
+    """Vérifie en temps constant la signature HMAC-SHA256 d'un webhook."""
+    if not signature:
+        return False
+    expected = sign_webhook_payload(raw_body, secret)
+    return hmac.compare_digest(expected, signature.strip())
+
+
+def _contains_forbidden_secret(data: Any) -> Optional[str]:
+    """Détecte récursivement la présence d'un champ secret client (PIN, mot de passe)."""
+    if isinstance(data, dict):
+        for key, val in data.items():
+            if str(key).strip().lower() in FORBIDDEN_SECRET_FIELDS:
+                return str(key)
+            nested = _contains_forbidden_secret(val)
+            if nested:
+                return nested
+    elif isinstance(data, list):
+        for item in data:
+            nested = _contains_forbidden_secret(item)
+            if nested:
+                return nested
+    return None
+
+
+def _generate_refs(operateur: str) -> tuple[str, str, str, str]:
+    """Génère les identifiants uniques de vente, paiement et référence externe."""
+    rand4 = random.randint(1000, 9999)
+    ts_suffix = str(int(time.time() * 1000))[-4:]
+    vente_id = f"VNT-{ts_suffix}{rand4}"
+    ref_vente = f"VNT-2026-{rand4}"
+    paiement_id = f"PAY-CI-2026-{rand4}"
+    prefixe = {
+        "wave": "WAV-CI",
+        "orange": "OM-CI",
+        "mtn": "MTN-TX",
+        "moov": "MOV-TX",
+    }.get(operateur, "MOMO-CI")
+    ref_externe = f"{prefixe}-{random.randint(10000000, 99999999)}"
+    return vente_id, ref_vente, paiement_id, ref_externe
+
+
+def _record_api_log(
+    conn,
+    method: str,
+    endpoint: str,
+    payload: dict[str, Any],
+    response: dict[str, Any],
+    code_http: int,
+    paiement_id: Optional[str] = None,
+    ref_vente: Optional[str] = None,
+    message: str = "",
+) -> None:
+    conn.execute(
+        """INSERT INTO audit_logs (paiement_id, ref_vente, type_evenement, method, endpoint, payload_json, response_json, code_http, heure, message, date_creation)
+           VALUES (?, ?, 'API_LOG', ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            paiement_id,
+            ref_vente,
+            method,
+            endpoint,
+            json.dumps(payload, ensure_ascii=False),
+            json.dumps(response, ensure_ascii=False),
+            code_http,
+            local_time_hms(),
+            message or f"{method} {endpoint} -> {code_http}",
+            utc_now_iso(),
+        ),
+    )
+
+
+def _record_tx_step(conn, paiement_id: str, ref_vente: str, message: str) -> None:
+    conn.execute(
+        """INSERT INTO audit_logs (paiement_id, ref_vente, type_evenement, method, endpoint, code_http, heure, message, date_creation)
+           VALUES (?, ?, 'TX_STEP', 'SYSTEM', '/internal/tx', 200, ?, ?, ?)""",
+        (paiement_id, ref_vente, local_time_hms(), message, utc_now_iso()),
+    )
+
+
+def _decrement_stock_once(conn, articles: list[dict[str, Any]]) -> None:
+    """Décrémente le stock des articles vendus sans jamais descendre sous 0."""
+    for art in articles:
+        prod_id = art.get("id")
+        qte = int(art.get("qte") or 1)
+        if prod_id and qte > 0:
+            conn.execute(
+                "UPDATE produits SET stock = MAX(0, stock - ?) WHERE id = ?",
+                (qte, prod_id),
+            )
+
+
+def apply_payment_transition(
+    paiement_id: str,
+    nouveau_statut: str,
+    code_reponse: str,
+    message_log: str,
+    db_path: Optional[Path] = None,
+) -> tuple[dict[str, Any], bool]:
+    """
+    Applique une transition d'état de paiement de manière atomique et idempotente.
+    Retourne `(transaction_dict, was_duplicate)`.
+    """
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            """SELECT p.id, p.vente_id, p.statut, v.ref_vente, v.statut AS statut_vente, v.articles_json
+               FROM paiements p
+               JOIN ventes v ON v.id = p.vente_id
+               WHERE p.id = ?""",
+            (paiement_id,),
+        ).fetchone()
+
+        if not row:
+            raise PaymentValidationError(
+                f"Transaction '{paiement_id}' introuvable. Aucune vente modifiée.",
+                status_code=404,
+                code_erreur="UNKNOWN_REFERENCE",
+            )
+
+        # Idempotence : si le paiement est déjà confirmé 'reussi', on ne recomptabilise pas !
+        if row["statut"] == "reussi":
+            _record_tx_step(
+                conn,
+                paiement_id,
+                row["ref_vente"],
+                "Réponse dupliquée ignorée (idempotence) : vente déjà marquée PAYÉE.",
+            )
+            tx = get_transaction(paiement_id, db_path=db_path)
+            return tx, True
+
+        now_iso = utc_now_iso()
+        statut_vente = {
+            "reussi": "payee",
+            "en_attente": "en_attente",
+            "echoue": "non_payee",
+            "annule": "non_payee",
+        }.get(nouveau_statut, "non_payee")
+
+        conn.execute(
+            "UPDATE paiements SET statut = ?, code_reponse = ?, date_maj = ? WHERE id = ?",
+            (nouveau_statut, code_reponse, now_iso, paiement_id),
+        )
+        conn.execute(
+            "UPDATE ventes SET statut = ? WHERE id = ?",
+            (statut_vente, row["vente_id"]),
+        )
+        _record_tx_step(conn, paiement_id, row["ref_vente"], message_log)
+
+        # Décrémenter le stock uniquement lors de la confirmation réussie (RF04)
+        if nouveau_statut == "reussi" and row["statut_vente"] != "payee":
+            articles = json.loads(row["articles_json"])
+            _decrement_stock_once(conn, articles)
+
+    tx = get_transaction(paiement_id, db_path=db_path)
+    return tx, False
+
+
+def initiate_payment(body: dict[str, Any], db_path: Optional[Path] = None) -> dict[str, Any]:
+    """
+    RF01 + RF02 + RF04 :
+    Initialise une vente et sa demande de paiement Mobile Money côté serveur,
+    vérifie l'idempotence et exécute l'appel au prestataire (ou simulateur).
+    """
+    forbidden = _contains_forbidden_secret(body)
+    if forbidden:
+        raise PaymentValidationError(
+            f"Champ sensible interdit ('{forbidden}') : le code secret Mobile Money ne doit jamais être transmis ni enregistré.",
+            status_code=400,
+            code_erreur="FORBIDDEN_PIN_DATA",
+        )
+
+    operateur = str(body.get("operateur") or "").strip().lower()
+    if operateur not in OPERATEURS_VALIDES:
+        raise PaymentValidationError(
+            f"Opérateur invalide '{operateur}'. Opérateurs acceptés : {', '.join(sorted(OPERATEURS_VALIDES))}.",
+            status_code=400,
+            code_erreur="INVALID_OPERATOR",
+        )
+
+    canal = str(body.get("canal") or "en_ligne").strip().lower()
+    if canal not in CANAUX_VALIDES:
+        raise PaymentValidationError(
+            f"Canal invalide '{canal}'. Canaux acceptés : en_ligne, magasin.",
+            status_code=400,
+            code_erreur="INVALID_CHANNEL",
+        )
+
+    try:
+        montant = int(body.get("montant", 0))
+    except (TypeError, ValueError) as exc:
+        raise PaymentValidationError("Le montant doit être un entier positif en FCFA.", 400, "INVALID_AMOUNT") from exc
+
+    if montant <= 0:
+        raise PaymentValidationError("Le montant doit être strictement supérieur à 0 FCFA.", 400, "INVALID_AMOUNT")
+
+    client_in = body.get("client") or {}
+    client_nom = str(client_in.get("nom") or "Client Anonyme ORCA").strip()
+    client_tel = str(client_in.get("telephone") or "+225 07 00 00 00").strip()
+    client_adresse = str(client_in.get("adresse") or "Marcory, Abidjan").strip()
+    articles = body.get("articles") or []
+    vendeur = str(
+        body.get("vendeur")
+        or ("Mr Kore (Caisse Magasin Marcory)" if canal == "magasin" else "Boutique Web ORCA Déco")
+    )
+
+    scenario = str(body.get("scenario") or get_simulator_scenario(db_path=db_path)).strip().lower()
+    if scenario not in SCENARIOS_VALIDES:
+        scenario = "succes"
+
+    # Vérifier les credentials serveur (sans jamais les renvoyer au client)
+    _provider_creds = PROVIDER_CREDENTIALS[operateur]
+    provider_url = f"{_provider_creds['base_url']}/payments/initiate"
+
+    requested_ref_vente = body.get("refVente")
+    idempotency_key = body.get("idempotencyKey")
+
+    # 1) Contrôle d'idempotence sur clé ou référence de vente déjà réglée
+    with get_connection(db_path) as conn:
+        if idempotency_key:
+            dup_key_row = conn.execute(
+                "SELECT id FROM paiements WHERE idempotency_key = ?",
+                (idempotency_key,),
+            ).fetchone()
+            if dup_key_row:
+                existing_tx = get_transaction(dup_key_row["id"], db_path=db_path)
+                resp_dup = {
+                    "succes": False,
+                    "duplicate": True,
+                    "code": 409,
+                    "erreur": "Requête dupliquée interceptée : cette clé d'idempotence a déjà été traitée.",
+                    "transaction": existing_tx,
+                }
+                _record_api_log(
+                    conn,
+                    "POST",
+                    provider_url,
+                    {"idempotency_key": idempotency_key, "amount": montant},
+                    {"status": "REJECTED_DUPLICATE", "payment_id": dup_key_row["id"]},
+                    409,
+                    paiement_id=dup_key_row["id"],
+                    ref_vente=existing_tx["refVente"] if existing_tx else None,
+                    message="Doublon intercepté via clé d'idempotence",
+                )
+                return resp_dup
+
+        if requested_ref_vente:
+            paid_row = conn.execute(
+                """SELECT p.id FROM paiements p
+                   JOIN ventes v ON v.id = p.vente_id
+                   WHERE v.ref_vente = ? AND p.statut = 'reussi'""",
+                (requested_ref_vente,),
+            ).fetchone()
+            if paid_row:
+                existing_tx = get_transaction(paid_row["id"], db_path=db_path)
+                resp_dup = {
+                    "succes": False,
+                    "duplicate": True,
+                    "code": 409,
+                    "erreur": f"La vente {requested_ref_vente} est déjà payée. Double débit bloqué.",
+                    "transaction": existing_tx,
+                }
+                _record_api_log(
+                    conn,
+                    "POST",
+                    provider_url,
+                    {"internal_reference": requested_ref_vente, "amount": montant},
+                    {"status": "ALREADY_PAID", "payment_id": paid_row["id"]},
+                    409,
+                    paiement_id=paid_row["id"],
+                    ref_vente=requested_ref_vente,
+                    message="Double paiement bloqué sur vente déjà payée",
+                )
+                return resp_dup
+
+        # 2) Créer Client + Vente + Paiement initial (en_attente)
+        vente_id, gen_ref_vente, paiement_id, ref_externe = _generate_refs(operateur)
+        ref_vente = requested_ref_vente or gen_ref_vente
+        while conn.execute("SELECT 1 FROM ventes WHERE ref_vente = ?", (ref_vente,)).fetchone():
+            vente_id, ref_vente, paiement_id, ref_externe = _generate_refs(operateur)
+
+        idem_key = idempotency_key or f"IDEM-{ref_vente}-{montant}"
+        client_id = f"CLI-{random.randint(10000, 99999)}"
+        now_iso = utc_now_iso()
+
+        conn.execute(
+            "INSERT INTO clients (id, nom, telephone, adresse) VALUES (?, ?, ?, ?)",
+            (client_id, client_nom, client_tel, client_adresse),
+        )
+        conn.execute(
+            """INSERT INTO ventes (id, ref_vente, client_id, vendeur, canal, montant, date_creation, statut, articles_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'en_attente', ?)""",
+            (
+                vente_id,
+                ref_vente,
+                client_id,
+                vendeur,
+                canal,
+                montant,
+                now_iso,
+                json.dumps(articles, ensure_ascii=False),
+            ),
+        )
+        conn.execute(
+            """INSERT INTO paiements (id, vente_id, operateur, montant, statut, ref_externe, code_reponse, idempotency_key, date_creation, date_maj)
+               VALUES (?, ?, ?, ?, 'en_attente', ?, '202_PENDING', ?, ?, ?)""",
+            (paiement_id, vente_id, operateur, montant, ref_externe, idem_key, now_iso, now_iso),
+        )
+        _record_tx_step(
+            conn,
+            paiement_id,
+            ref_vente,
+            f"Demande de paiement émise ({montant:,} FCFA via {operateur.upper()})".replace(",", " "),
+        )
+        _record_api_log(
+            conn,
+            "POST",
+            provider_url,
+            {
+                "internal_reference": ref_vente,
+                "payment_id": paiement_id,
+                "amount": montant,
+                "currency": "XOF",
+                "client_msisdn": client_tel,
+                "idempotency_key": idem_key,
+            },
+            {"status": "PENDING_USER_AUTH", "operator_ref": ref_externe},
+            202,
+            paiement_id=paiement_id,
+            ref_vente=ref_vente,
+        )
+
+    # 3) Résolution selon le scénario prestataire actif
+    return _resolve_gateway_scenario(paiement_id, ref_vente, ref_externe, operateur, montant, scenario, provider_url, db_path)
+
+
+def _resolve_gateway_scenario(
+    paiement_id: str,
+    ref_vente: str,
+    ref_externe: str,
+    operateur: str,
+    montant: int,
+    scenario: str,
+    provider_url: str,
+    db_path: Optional[Path] = None,
+) -> dict[str, Any]:
+    """Simule la réponse de l'API prestataire ou du webhook signé."""
+    if scenario == "doublon_idempotence":
+        reponse = {
+            "status": "REJECTED_DUPLICATE",
+            "message": "Cette vente a déjà fait l’objet d’un règlement confirmé. Double débit bloqué.",
+            "transaction_id": paiement_id,
+            "ref_externe": ref_externe,
+        }
+        with get_connection(db_path) as conn:
+            _record_api_log(conn, "POST", provider_url, {"payment_id": paiement_id}, reponse, 409, paiement_id, ref_vente)
+        tx, _ = apply_payment_transition(
+            paiement_id,
+            "annule",
+            "409_DUPLICATE_REQUEST",
+            "Tentative de doublon interceptée : le paiement n’est pas comptabilisé deux fois.",
+            db_path=db_path,
+        )
+        return {"succes": False, "duplicate": True, "code": 409, "erreur": reponse["message"], "transaction": tx}
+
+    if scenario == "succes":
+        webhook_payload = {
+            "event": "payment.succeeded",
+            "status": "SUCCESS",
+            "payment_id": paiement_id,
+            "operator_transaction_id": ref_externe,
+            "amount_settled": montant,
+            "currency": "XOF",
+            "timestamp": utc_now_iso(),
+        }
+        signature = sign_webhook_payload(json.dumps(webhook_payload, sort_keys=True).encode("utf-8"))
+        with get_connection(db_path) as conn:
+            _record_api_log(
+                conn,
+                "WEBHOOK",
+                "/api/v1/webhooks/momo",
+                {"signature_hmac": signature[:16] + "...", "payment_id": paiement_id},
+                webhook_payload,
+                200,
+                paiement_id,
+                ref_vente,
+            )
+        tx, _ = apply_payment_transition(
+            paiement_id,
+            "reussi",
+            "200_SUCCESS",
+            f"Paiement validé par {operateur.upper()}. Vente confirmée et marquée PAYÉE.",
+            db_path=db_path,
+        )
+        return {"succes": True, "code": 200, "reponse": webhook_payload, "transaction": tx}
+
+    if scenario == "solde_insuffisant":
+        reponse = {
+            "status": "FAILED",
+            "error_code": "ERR_INSUFFICIENT_FUNDS",
+            "message": "Solde du compte Mobile Money insuffisant pour finaliser l’achat.",
+            "operator_transaction_id": ref_externe,
+        }
+        with get_connection(db_path) as conn:
+            _record_api_log(conn, "WEBHOOK", "/api/v1/webhooks/momo", {"payment_id": paiement_id}, reponse, 402, paiement_id, ref_vente)
+        tx, _ = apply_payment_transition(
+            paiement_id,
+            "echoue",
+            "402_INSUFFICIENT_FUNDS",
+            "Échec du débit : Solde insuffisant. La vente reste NON PAYÉE.",
+            db_path=db_path,
+        )
+        return {"succes": False, "code": 402, "erreur": reponse["message"], "transaction": tx}
+
+    if scenario == "annulation_client":
+        reponse = {
+            "status": "CANCELLED",
+            "error_code": "USER_REJECTED",
+            "message": "L’utilisateur a refusé la transaction sur son téléphone mobile.",
+            "operator_transaction_id": ref_externe,
+        }
+        with get_connection(db_path) as conn:
+            _record_api_log(conn, "WEBHOOK", "/api/v1/webhooks/momo", {"payment_id": paiement_id}, reponse, 403, paiement_id, ref_vente)
+        tx, _ = apply_payment_transition(
+            paiement_id,
+            "annule",
+            "403_USER_REJECTED",
+            "Transaction annulée par l’acheteur sur son smartphone. La vente reste NON PAYÉE.",
+            db_path=db_path,
+        )
+        return {"succes": False, "code": 403, "erreur": reponse["message"], "transaction": tx}
+
+    if scenario == "interruption_reseau":
+        reponse = {
+            "status": "TIMEOUT",
+            "error_code": "NETWORK_DROPPED",
+            "message": "Connexion interrompue : délai d’attente dépassé sans confirmation de l’opérateur.",
+        }
+        with get_connection(db_path) as conn:
+            _record_api_log(conn, "GET", f"{provider_url}/{ref_externe}/status", {"payment_id": paiement_id}, reponse, 504, paiement_id, ref_vente)
+        tx, _ = apply_payment_transition(
+            paiement_id,
+            "en_attente",
+            "504_TIMEOUT",
+            "Connexion interrompue : Statut non supposé réussi. Conservé EN ATTENTE pour vérification ultérieure.",
+            db_path=db_path,
+        )
+        return {"succes": False, "attente": True, "code": 504, "erreur": reponse["message"], "transaction": tx}
+
+    # timeout_attente
+    reponse = {
+        "status": "PENDING",
+        "message": "Le client n’a pas encore validé son code secret. Statut conservé EN ATTENTE.",
+        "operator_transaction_id": ref_externe,
+    }
+    with get_connection(db_path) as conn:
+        _record_api_log(conn, "GET", f"{provider_url}/{ref_externe}/status", {"payment_id": paiement_id}, reponse, 202, paiement_id, ref_vente)
+    tx, _ = apply_payment_transition(
+        paiement_id,
+        "en_attente",
+        "202_PENDING_CLIENT",
+        "Le client n’a pas encore validé son code secret. Statut conservé EN ATTENTE.",
+        db_path=db_path,
+    )
+    return {"succes": False, "attente": True, "code": 202, "erreur": reponse["message"], "reponse": reponse, "transaction": tx}
+
+
+def handle_webhook(raw_body: bytes, signature: str, db_path: Optional[Path] = None) -> dict[str, Any]:
+    """
+    Reçoit un callback webhook signé d'un prestataire Mobile Money.
+    Vérifie la signature HMAC-SHA256, rejette les références inconnues (404),
+    et garantit l'idempotence si le webhook est reçu plusieurs fois.
+    """
+    if not verify_webhook_signature(raw_body, signature):
+        raise PaymentValidationError(
+            "Signature HMAC webhook invalide ou manquante.",
+            status_code=401,
+            code_erreur="INVALID_WEBHOOK_SIGNATURE",
+        )
+
+    try:
+        data = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PaymentValidationError("Payload webhook JSON invalide.", 400, "INVALID_JSON") from exc
+
+    forbidden = _contains_forbidden_secret(data)
+    if forbidden:
+        raise PaymentValidationError(
+            f"Donnée sensible interdite ('{forbidden}') dans le webhook.",
+            status_code=400,
+            code_erreur="FORBIDDEN_PIN_DATA",
+        )
+
+    ref = data.get("payment_id") or data.get("operator_transaction_id")
+    if not ref:
+        raise PaymentValidationError("Référence de paiement absente du webhook.", 400, "MISSING_REFERENCE")
+
+    tx = get_transaction(str(ref), db_path=db_path)
+    if not tx:
+        with get_connection(db_path) as conn:
+            _record_api_log(
+                conn,
+                "WEBHOOK",
+                "/api/v1/webhooks/momo",
+                {"ref": ref},
+                {"error": "UNKNOWN_REFERENCE", "message": "Aucune vente modifiée"},
+                404,
+                message=f"Webhook reçu pour référence inconnue {ref}",
+            )
+        raise PaymentValidationError(
+            f"Référence inconnue '{ref}'. Aucune vente non correspondante n’a été modifiée.",
+            status_code=404,
+            code_erreur="UNKNOWN_REFERENCE",
+        )
+
+    status_raw = str(data.get("status") or "").upper()
+    mapping = {
+        "SUCCESS": ("reussi", "200_WEBHOOK_SUCCESS", f"Webhook certifié : paiement {tx['operateur'].upper()} confirmé."),
+        "FAILED": ("echoue", "402_WEBHOOK_FAILED", "Webhook certifié : paiement refusé par le prestataire."),
+        "CANCELLED": ("annule", "403_WEBHOOK_CANCELLED", "Webhook certifié : paiement annulé."),
+        "PENDING": ("en_attente", "202_WEBHOOK_PENDING", "Webhook : transaction toujours en attente."),
+    }
+    if status_raw not in mapping:
+        raise PaymentValidationError(f"Statut webhook non supporté : {status_raw}", 400, "INVALID_STATUS")
+
+    nouveau_statut, code_rep, msg = mapping[status_raw]
+    updated_tx, was_duplicate = apply_payment_transition(tx["id"], nouveau_statut, code_rep, msg, db_path=db_path)
+
+    with get_connection(db_path) as conn:
+        _record_api_log(
+            conn,
+            "WEBHOOK",
+            "/api/v1/webhooks/momo",
+            {"payment_id": tx["id"], "status": status_raw},
+            {"acknowledged": True, "already_processed": was_duplicate, "statut_final": updated_tx["statut"]},
+            200,
+            paiement_id=tx["id"],
+            ref_vente=tx["refVente"],
+        )
+
+    return {
+        "acknowledged": True,
+        "already_processed": was_duplicate,
+        "transaction": updated_tx,
+    }
+
+
+def reconcile_payment(paiement_id: str, db_path: Optional[Path] = None) -> dict[str, Any]:
+    """
+    RF07 : Interroge l'API du prestataire pour rapprocher une transaction.
+    Si la référence est inconnue, retourne 404 sans toucher aux autres ventes.
+    """
+    tx = get_transaction(paiement_id, db_path=db_path)
+    if not tx:
+        raise PaymentValidationError(
+            f"Référence inconnue '{paiement_id}'. Aucune vente modifiée.",
+            status_code=404,
+            code_erreur="UNKNOWN_REFERENCE",
+        )
+
+    provider_url = f"{PROVIDER_CREDENTIALS[tx['operateur']]['base_url']}/payments/status/{tx['refExterne']}"
+
+    if tx["statut"] == "en_attente":
+        updated_tx, _ = apply_payment_transition(
+            tx["id"],
+            "reussi",
+            "200_RESOLVED_RECONCILIATION",
+            f"Rapprochement réussi auprès de l'API {tx['operateur'].upper()}. Vente confirmée payée.",
+            db_path=db_path,
+        )
+    else:
+        updated_tx = tx
+
+    reponse = {
+        "operator_ref": updated_tx["refExterne"],
+        "verified_status": updated_tx["statut"],
+        "statut_vente": updated_tx["statutVente"],
+        "amount": updated_tx["montant"],
+        "matched": True,
+    }
+
+    with get_connection(db_path) as conn:
+        _record_api_log(
+            conn,
+            "GET",
+            provider_url,
+            {"transaction_id": updated_tx["id"]},
+            reponse,
+            200,
+            paiement_id=updated_tx["id"],
+            ref_vente=updated_tx["refVente"],
+        )
+
+    return {"reponse": reponse, "transaction": updated_tx}

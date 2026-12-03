@@ -1,5 +1,5 @@
 /**
- * ORCA Déco CI - Gestionnaire d'État (Store) & Règles Métier
+ * ORCA Déco CI - Gestionnaire d'État (Store) & Synchronisation Back-End
  * Projet L3 Génie Logiciel - Atelier du logiciel
  */
 
@@ -9,6 +9,8 @@ const STORAGE_KEY_PRODUITS = 'orca_deco_produits_v1';
 const STORAGE_KEY_TRANSACTIONS = 'orca_deco_transactions_v1';
 const STORAGE_KEY_PANIER = 'orca_deco_panier_v1';
 
+const API_BASE = window.location.protocol.startsWith('http') ? '/api/v1' : '';
+
 class Store {
   constructor() {
     this.produits = this.chargerProduits();
@@ -16,11 +18,11 @@ class Store {
     this.panier = this.chargerPanier();
     this.panierMagasin = [];
     this.operateurs = OPERATEURS;
-    this.vueActive = 'boutique'; // 'boutique', 'caisse', 'admin', 'simulateur'
+    this.vueActive = 'boutique';
+    this.backendConnecte = false;
     this.auditeurs = [];
   }
 
-  // Abonnements pour réactivité
   abonner(fn) {
     this.auditeurs.push(fn);
     return () => {
@@ -30,6 +32,45 @@ class Store {
 
   notifier(evenement, donnees) {
     this.auditeurs.forEach(fn => fn(evenement, donnees));
+  }
+
+  async synchroniserAvecBackend() {
+    if (!API_BASE) {
+      this.backendConnecte = false;
+      return false;
+    }
+    try {
+      const healthRes = await fetch(`${API_BASE}/health`);
+      if (!healthRes.ok) throw new Error('Healthcheck failed');
+
+      const [prodRes, txRes] = await Promise.all([
+        fetch(`${API_BASE}/products`),
+        fetch(`${API_BASE}/transactions`)
+      ]);
+
+      if (prodRes.ok) {
+        const prodData = await prodRes.json();
+        if (Array.isArray(prodData.products)) {
+          this.produits = prodData.products;
+          this.sauvegarderProduits();
+        }
+      }
+      if (txRes.ok) {
+        const txData = await txRes.json();
+        if (Array.isArray(txData.transactions)) {
+          this.transactions = txData.transactions;
+          this.sauvegarderTransactions();
+        }
+      }
+
+      this.backendConnecte = true;
+      this.notifier('backend_sync', { connected: true });
+      return true;
+    } catch (e) {
+      this.backendConnecte = false;
+      console.warn('Back-end API indisponible, bascule sur le stockage local:', e);
+      return false;
+    }
   }
 
   // --- PRODUITS ---
@@ -63,9 +104,7 @@ class Store {
     } catch (e) {
       console.warn(e);
     }
-    return [
-      { produitId: 'ORC-SAL-01', qte: 1 } // Article pré-rempli pour faciliter le test
-    ];
+    return [{ produitId: 'ORC-SAL-01', qte: 1 }];
   }
 
   sauvegarderPanier() {
@@ -127,7 +166,7 @@ class Store {
     return this.getDetailsPanier().reduce((acc, curr) => acc + curr.sousTotal, 0);
   }
 
-  // --- CAISSE MAGASIN (VENTE AU COMPTOIR) ---
+  // --- CAISSE MAGASIN ---
   ajouterArticleMagasin(produitId, qte = 1) {
     const p = this.getProduit(produitId);
     if (!p) return;
@@ -170,7 +209,7 @@ class Store {
     return this.getDetailsPanierMagasin().reduce((acc, curr) => acc + curr.sousTotal, 0);
   }
 
-  // --- TRANSACTIONS & HISTORIQUE (RF01 - RF07) ---
+  // --- TRANSACTIONS & HISTORIQUE ---
   chargerTransactions() {
     try {
       const stocke = localStorage.getItem(STORAGE_KEY_TRANSACTIONS);
@@ -189,21 +228,19 @@ class Store {
     }
   }
 
-  /**
-   * Règle de gestion RF02 & Non-fonctionnelle :
-   * Idempotence & Unicité : Détection des doubles requêtes pour éviter un double débit.
-   */
-  detecterDoublon(refVente, montant, operateur) {
-    const transactionExistante = this.transactions.find(t => 
-      t.refVente === refVente &&
-      t.montant === montant &&
-      t.statut === 'reussi'
-    );
-    return transactionExistante || null;
+  upsertTransaction(tx) {
+    if (!tx) return;
+    const idx = this.transactions.findIndex(item => item.id === tx.id);
+    if (idx >= 0) {
+      this.transactions[idx] = tx;
+    } else {
+      this.transactions.unshift(tx);
+    }
+    this.sauvegarderTransactions();
+    this.notifier('transaction_maj', tx);
   }
 
   creerTransaction({ canal, montant, client, operateur, articles, vendeur }) {
-    const timestamp = Date.now();
     const refVente = `VNT-2026-${Math.floor(1000 + Math.random() * 9000)}`;
     const id = `PAY-CI-2026-${Math.floor(1000 + Math.random() * 9000)}`;
     const prefixeOperateur = {
@@ -218,7 +255,7 @@ class Store {
     const nouvelleTransaction = {
       id,
       refVente,
-      canal, // 'en_ligne' ou 'magasin'
+      canal,
       date: new Date().toISOString(),
       montant,
       client: {
@@ -228,7 +265,7 @@ class Store {
       },
       operateur,
       refExterne,
-      statut: 'en_attente', // Statut initial RF03
+      statut: 'en_attente',
       codeReponse: '202_PENDING',
       articles: articles || [],
       vendeur: vendeur || (canal === 'magasin' ? 'Mr Kore (Caisse Marcory)' : 'Boutique Web ORCA Déco'),
@@ -240,7 +277,6 @@ class Store {
       ]
     };
 
-    // Insérer en tête
     this.transactions.unshift(nouvelleTransaction);
     this.sauvegarderTransactions();
     this.notifier('transaction_creee', nouvelleTransaction);
@@ -258,7 +294,6 @@ class Store {
       message: messageLog || `Statut mis à jour: ${nouveauStatut.toUpperCase()}`
     });
 
-    // Si le paiement est réussi, on décrémente les stocks
     if (nouveauStatut === 'reussi') {
       t.articles.forEach(art => {
         const prod = this.getProduit(art.id);
@@ -274,8 +309,23 @@ class Store {
     return t;
   }
 
-  // Réinitialisation pour les tests de soutenance
-  reinitialiserDonnees() {
+  async reinitialiserDonnees() {
+    if (this.backendConnecte && API_BASE) {
+      try {
+        const res = await fetch(`${API_BASE}/demo/reset`, { method: 'POST' });
+        if (res.ok) {
+          await this.synchroniserAvecBackend();
+          this.panier = [{ produitId: 'ORC-SAL-01', qte: 1 }];
+          this.panierMagasin = [];
+          this.sauvegarderPanier();
+          this.notifier('donnees_reinitialisees');
+          return;
+        }
+      } catch (e) {
+        console.warn('Reset back-end impossible, reset local:', e);
+      }
+    }
+
     this.produits = [...PRODUITS_INITIAUX];
     this.transactions = [...TRANSACTIONS_INITIALES];
     this.panier = [{ produitId: 'ORC-SAL-01', qte: 1 }];
@@ -286,7 +336,6 @@ class Store {
     this.notifier('donnees_reinitialisees');
   }
 
-  // Statistiques pour le Back-Office (KPIs)
   getKPIs() {
     const reussies = this.transactions.filter(t => t.statut === 'reussi');
     const totalEncaisse = reussies.reduce((sum, t) => sum + t.montant, 0);
@@ -295,7 +344,6 @@ class Store {
     const totalTransactions = this.transactions.length;
     const tauxReussite = totalTransactions > 0 ? Math.round((reussies.length / totalTransactions) * 100) : 0;
 
-    // Répartition par opérateur
     const statsOperateurs = {};
     this.operateurs.forEach(op => {
       const count = reussies.filter(t => t.operateur === op.id).length;

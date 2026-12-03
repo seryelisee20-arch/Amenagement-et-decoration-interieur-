@@ -1,9 +1,11 @@
 /**
- * ORCA Déco CI - Passerelle & Simulateur d'API Mobile Money
+ * ORCA Déco CI - Client API Back-End & Repli Simulateur Local
  * Conforme aux exigences RF01 à RF07 et scénarios de test (Slide 12)
  */
 
 import { store } from './store.js';
+
+const API_BASE = window.location.protocol.startsWith('http') ? '/api/v1' : '';
 
 export const SCENARIOS_SIMULATION = {
   SUCCES: 'succes',
@@ -14,19 +16,58 @@ export const SCENARIOS_SIMULATION = {
   INTERRUPTION_RESEAU: 'interruption_reseau'
 };
 
-class ApiMobileMoneyMock {
+class ApiMobileMoneyClient {
   constructor() {
     this.scenarioActif = SCENARIOS_SIMULATION.SUCCES;
-    this.delaiReponseMs = 3000; // 3 secondes pour un réalisme parfait
+    this.delaiReponseMs = 900;
     this.historiqueRequetes = [];
   }
 
-  setScenario(scenario) {
+  async setScenario(scenario) {
     this.scenarioActif = scenario;
+    if (store.backendConnecte && API_BASE) {
+      try {
+        await fetch(`${API_BASE}/simulator/scenario`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scenario })
+        });
+        await this.chargerLogsServeur();
+        return;
+      } catch (e) {
+        console.warn('Erreur mise à jour scénario serveur:', e);
+      }
+    }
+    this.logRequete('CONFIG', 'SIMULATEUR', { scenario_choisi: scenario }, { status: 'Actif pour le prochain paiement' }, 200);
   }
 
-  setDelai(delaiMs) {
-    this.delaiReponseMs = delaiMs;
+  async chargerScenarioServeur() {
+    if (!store.backendConnecte || !API_BASE) return;
+    try {
+      const res = await fetch(`${API_BASE}/simulator/scenario`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.scenario) this.scenarioActif = data.scenario;
+      }
+    } catch (e) {
+      console.warn(e);
+    }
+  }
+
+  async chargerLogsServeur() {
+    if (!store.backendConnecte || !API_BASE) return [];
+    try {
+      const res = await fetch(`${API_BASE}/logs?limit=30`);
+      if (res.ok) {
+        const data = await res.json();
+        this.historiqueRequetes = data.logs || [];
+        store.notifier('api_logs_replaced', this.historiqueRequetes);
+        return this.historiqueRequetes;
+      }
+    } catch (e) {
+      console.warn(e);
+    }
+    return [];
   }
 
   logRequete(type, url, payload, reponse, codeHttp) {
@@ -44,176 +85,115 @@ class ApiMobileMoneyMock {
   }
 
   /**
-   * RF02 : Initialisation de la demande de paiement
+   * RF02 & RF04 : Initialisation et exécution via l'API Back-End SQLite
    */
-  async initierPaiement(transaction, scenarioForce = null) {
+  async soumettrePaiement({ canal, montant, client, operateur, articles, vendeur }) {
+    if (store.backendConnecte && API_BASE) {
+      const res = await fetch(`${API_BASE}/payments/initiate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          canal,
+          montant,
+          client,
+          operateur,
+          articles,
+          vendeur,
+          scenario: this.scenarioActif
+        })
+      });
+
+      const data = await res.json();
+      if (data.transaction) {
+        store.upsertTransaction(data.transaction);
+      } else {
+        await store.synchroniserAvecBackend();
+      }
+      await this.chargerLogsServeur();
+      return {
+        succes: Boolean(data.succes),
+        attente: Boolean(data.attente),
+        erreur: data.erreur || data.message,
+        code: data.code || res.status,
+        reponse: data.reponse,
+        transaction: data.transaction
+      };
+    }
+
+    // Repli hors-ligne local si le serveur Python n'est pas lancé
+    const transaction = store.creerTransaction({ canal, montant, client, operateur, articles, vendeur });
+    const res = await this.initierPaiementLocal(transaction);
+    return { ...res, transaction };
+  }
+
+  async initierPaiementLocal(transaction, scenarioForce = null) {
     const scenario = scenarioForce || this.scenarioActif;
     const url = `https://api.gateway-ci.orca-deco.com/v1/payments/${transaction.operateur}/initiate`;
-
     const payload = {
       internal_reference: transaction.refVente,
       payment_id: transaction.id,
       amount: transaction.montant,
       currency: 'XOF',
       client_msisdn: transaction.client.telephone,
-      client_name: transaction.client.nom,
-      callback_url: 'https://gestion.orcadeco.ci/api/webhook/momo',
       idempotency_key: `IDEM-${transaction.refVente}-${transaction.montant}`
     };
 
-    // Test d'Idempotence (RF02 / Slide 12)
     if (scenario === SCENARIOS_SIMULATION.DOUBLON_IDEMPOTENCE) {
-      await this.attendre(1200);
+      await this.attendre(600);
       const reponse = {
         status: 'REJECTED_DUPLICATE',
         message: 'Cette vente a déjà fait l’objet d’un règlement confirmé. Double débit bloqué.',
-        transaction_id: transaction.id,
-        ref_externe: transaction.refExterne
+        transaction_id: transaction.id
       };
       this.logRequete('POST', url, payload, reponse, 409);
-      store.mettreAJourStatutTransaction(
-        transaction.id,
-        'annule',
-        '409_DUPLICATE_REQUEST',
-        'Tentative de doublon interceptée : le paiement n’est pas comptabilisé deux fois.'
-      );
+      store.mettreAJourStatutTransaction(transaction.id, 'annule', '409_DUPLICATE_REQUEST', reponse.message);
       return { succes: false, erreur: reponse.message, code: 409 };
     }
 
-    // Début d'attente réseau
     this.logRequete('POST', url, payload, { status: 'PENDING_USER_AUTH' }, 202);
-
     await this.attendre(this.delaiReponseMs);
 
-    // Résolution selon le scénario
-    switch (scenario) {
-      case SCENARIOS_SIMULATION.SUCCES: {
-        const reponse = {
-          status: 'SUCCESS',
-          operator_transaction_id: transaction.refExterne,
-          amount_settled: transaction.montant,
-          currency: 'XOF',
-          timestamp: new Date().toISOString()
-        };
-        this.logRequete('WEBHOOK', 'https://gestion.orcadeco.ci/api/webhook/momo', reponse, { acknowledged: true }, 200);
-        
-        store.mettreAJourStatutTransaction(
-          transaction.id,
-          'reussi',
-          '200_SUCCESS',
-          `Paiement validé par ${transaction.operateur.toUpperCase()}. Vente confirmée et marquée PAYÉE.`
-        );
-        return { succes: true, reponse };
-      }
-
-      case SCENARIOS_SIMULATION.SOLDE_INSUFFISANT: {
-        const reponse = {
-          status: 'FAILED',
-          error_code: 'ERR_INSUFFICIENT_FUNDS',
-          message: 'Solde du compte Mobile Money insuffisant pour finaliser l’achat.',
-          operator_transaction_id: transaction.refExterne
-        };
-        this.logRequete('WEBHOOK', 'https://gestion.orcadeco.ci/api/webhook/momo', reponse, { acknowledged: true }, 402);
-        
-        store.mettreAJourStatutTransaction(
-          transaction.id,
-          'echoue',
-          '402_INSUFFICIENT_FUNDS',
-          'Échec du débit : Solde insuffisant. La vente reste NON PAYÉE.'
-        );
-        return { succes: false, erreur: reponse.message, code: 402 };
-      }
-
-      case SCENARIOS_SIMULATION.ANNULATION_CLIENT: {
-        const reponse = {
-          status: 'CANCELLED',
-          error_code: 'USER_REJECTED',
-          message: 'L’utilisateur a refusé la transaction sur son téléphone mobile.',
-          operator_transaction_id: transaction.refExterne
-        };
-        this.logRequete('WEBHOOK', 'https://gestion.orcadeco.ci/api/webhook/momo', reponse, { acknowledged: true }, 403);
-        
-        store.mettreAJourStatutTransaction(
-          transaction.id,
-          'annule',
-          '403_USER_REJECTED',
-          'Transaction annulée par l’acheteur sur son smartphone.'
-        );
-        return { succes: false, erreur: reponse.message, code: 403 };
-      }
-
-      case SCENARIOS_SIMULATION.INTERRUPTION_RESEAU: {
-        const reponse = {
-          status: 'TIMEOUT',
-          error_code: 'NETWORK_DROPPED',
-          message: 'Délai d’attente dépassé sans confirmation de l’opérateur.'
-        };
-        this.logRequete('GET', `${url}/status`, payload, reponse, 504);
-        
-        store.mettreAJourStatutTransaction(
-          transaction.id,
-          'en_attente',
-          '504_TIMEOUT',
-          'Connexion interrompue : Statut non supposé réussi. Conservé EN ATTENTE pour vérification ultérieure.'
-        );
-        return { succes: false, attente: true, erreur: reponse.message, code: 504 };
-      }
-
-      case SCENARIOS_SIMULATION.TIMEOUT_ATTENTE:
-      default: {
-        const reponse = {
-          status: 'PENDING',
-          message: 'Transaction en cours d’autorisation par l’opérateur.',
-          operator_transaction_id: transaction.refExterne
-        };
-        store.mettreAJourStatutTransaction(
-          transaction.id,
-          'en_attente',
-          '202_PENDING_CLIENT',
-          'Le client n’a pas encore validé son code secret. Statut conservé EN ATTENTE.'
-        );
-        return { succes: false, attente: true, reponse };
-      }
+    if (scenario === SCENARIOS_SIMULATION.SUCCES) {
+      const reponse = { status: 'SUCCESS', operator_transaction_id: transaction.refExterne, amount_settled: transaction.montant, currency: 'XOF' };
+      this.logRequete('WEBHOOK', '/api/v1/webhooks/momo', reponse, { acknowledged: true }, 200);
+      store.mettreAJourStatutTransaction(transaction.id, 'reussi', '200_SUCCESS', `Paiement validé par ${transaction.operateur.toUpperCase()}.`);
+      return { succes: true, reponse };
     }
+    if (scenario === SCENARIOS_SIMULATION.SOLDE_INSUFFISANT) {
+      const reponse = { status: 'FAILED', error_code: 'ERR_INSUFFICIENT_FUNDS', message: 'Solde du compte Mobile Money insuffisant pour finaliser l’achat.' };
+      this.logRequete('WEBHOOK', '/api/v1/webhooks/momo', reponse, { acknowledged: true }, 402);
+      store.mettreAJourStatutTransaction(transaction.id, 'echoue', '402_INSUFFICIENT_FUNDS', reponse.message);
+      return { succes: false, erreur: reponse.message, code: 402 };
+    }
+    const reponse = { status: 'PENDING', message: 'Statut conservé EN ATTENTE pour vérification ultérieure.' };
+    this.logRequete('GET', `${url}/status`, payload, reponse, 202);
+    store.mettreAJourStatutTransaction(transaction.id, 'en_attente', '202_PENDING_CLIENT', reponse.message);
+    return { succes: false, attente: true, erreur: reponse.message, reponse };
   }
 
   /**
-   * RF07 & Rapprochement : Vérification manuelle ou asynchrone auprès de l'API de l'opérateur
+   * RF07 & Rapprochement auprès du serveur ou repli local
    */
   async interrogerStatut(transactionId) {
+    if (store.backendConnecte && API_BASE) {
+      const res = await fetch(`${API_BASE}/payments/${encodeURIComponent(transactionId)}/reconcile`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      if (data.transaction) {
+        store.upsertTransaction(data.transaction);
+      }
+      await this.chargerLogsServeur();
+      return data.reponse;
+    }
+
     const t = store.transactions.find(item => item.id === transactionId);
     if (!t) return null;
-
-    const url = `https://api.gateway-ci.orca-deco.com/v1/payments/${t.operateur}/status/${t.refExterne}`;
-    await this.attendre(1500);
-
-    // Si la transaction était en attente, le rapprochement permet de la débloquer en succès
-    let nouveauStatut = t.statut;
-    let code = t.codeReponse;
-    let message = '';
-
+    await this.attendre(600);
     if (t.statut === 'en_attente') {
-      nouveauStatut = 'reussi';
-      code = '200_RESOLVED_MANUAL';
-      message = `Rapprochement réussi auprès de l'API ${t.operateur.toUpperCase()}. Vente confirmée payée.`;
-    } else {
-      message = `Vérification API confirmant l’état actuel : ${t.statut.toUpperCase()}`;
+      store.mettreAJourStatutTransaction(t.id, 'reussi', '200_RESOLVED_MANUAL', 'Rapprochement local réussi.');
     }
-
-    const reponse = {
-      operator_ref: t.refExterne,
-      verified_status: nouveauStatut,
-      amount: t.montant,
-      matched: true
-    };
-
-    this.logRequete('GET', url, { transaction_id: t.id }, reponse, 200);
-
-    if (t.statut === 'en_attente') {
-      store.mettreAJourStatutTransaction(t.id, nouveauStatut, code, message);
-    }
-
-    return reponse;
+    return { operator_ref: t.refExterne, verified_status: t.statut, matched: true };
   }
 
   attendre(ms) {
@@ -221,4 +201,4 @@ class ApiMobileMoneyMock {
   }
 }
 
-export const apiMock = new ApiMobileMoneyMock();
+export const apiMock = new ApiMobileMoneyClient();

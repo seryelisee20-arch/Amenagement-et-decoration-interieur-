@@ -17,20 +17,46 @@ class FigmaAppController {
     this.montantCommande = 387000;
   }
 
-  init() {
+  async init() {
     this.lierElements();
     this.attacherEvenements();
+
+    const connected = await store.synchroniserAvecBackend();
+    this.mettreAJourBadgeBackend(connected);
+
+    if (connected) {
+      await apiMock.chargerScenarioServeur();
+      await apiMock.chargerLogsServeur();
+    } else {
+      this.initialiserTerminalLogs();
+    }
+
     this.render();
 
     // Abonnement aux changements du Store
     store.abonner((evt, payload) => {
-      this.render();
       if (evt === 'api_log') {
         this.renderLogTerminal(payload);
+      } else if (evt === 'api_logs_replaced') {
+        this.renderAllTerminalLogs(payload);
+      } else {
+        this.render();
       }
     });
+  }
 
-    this.initialiserTerminalLogs();
+  mettreAJourBadgeBackend(connected) {
+    const badge = document.getElementById('backendStatusBadge');
+    if (!badge) return;
+    if (connected) {
+      badge.innerHTML = `<span style="width: 6px; height: 6px; border-radius: 50%; background: #10b981;"></span> API Back-End SQLite connectée`;
+      badge.style.color = '#059669';
+      badge.style.background = '#ecfdf5';
+    } else {
+      badge.innerHTML = `<span style="width: 6px; height: 6px; border-radius: 50%; background: #f59e0b;"></span> Mode local hors-ligne`;
+      badge.style.color = '#b45309';
+      badge.style.background = '#fffbeb';
+    }
   }
 
   lierElements() {
@@ -53,8 +79,12 @@ class FigmaAppController {
 
     // Réinitialisation rapide
     if (this.btnQuickReset) {
-      this.btnQuickReset.addEventListener('click', () => {
-        store.reinitialiserDonnees();
+      this.btnQuickReset.addEventListener('click', async () => {
+        await store.reinitialiserDonnees();
+        if (store.backendConnecte) {
+          await apiMock.chargerScenarioServeur();
+          await apiMock.chargerLogsServeur();
+        }
         this.render();
         alert('Données réinitialisées au modèle initial !');
       });
@@ -271,8 +301,8 @@ class FigmaAppController {
       btn.textContent = 'Traitement de la transaction...';
     }
 
-    // 1. Créer la transaction dans le Store
-    const transaction = store.creerTransaction({
+    // Soumission sécurisée via le Back-End API (ou repli local si hors-ligne)
+    const res = await apiMock.soumettrePaiement({
       canal: 'en_ligne',
       montant: this.montantCommande,
       client: {
@@ -282,22 +312,19 @@ class FigmaAppController {
       },
       operateur: this.operateurActif,
       articles: [
-        { id: 'ORC-001', nom: "Canapé d'Angle Assinie", qte: 1, prix: 280000 },
-        { id: 'ORC-002', nom: "Table Basse Bietry", qte: 1, prix: 107000 }
+        { id: 'ORC-SAL-01', nom: "Canapé d'Angle Assinie", qte: 1, prix: 280000 },
+        { id: 'ORC-TAB-02', nom: "Table Basse Bietry", qte: 1, prix: 107000 }
       ],
       vendeur: 'Espace Client ORCA Déco'
     });
-
-    // 2. Appel API Mock (avec le scénario actif)
-    const res = await apiMock.initierPaiement(transaction);
 
     if (btn) {
       btn.disabled = false;
       this.mettreAJourBoutonPaiement();
     }
 
-    // 3. Afficher la modale de résultat
-    this.afficherResultat(transaction, res);
+    this.render();
+    this.afficherResultat(res.transaction, res);
   }
 
   afficherResultat(transaction, res) {
@@ -343,6 +370,40 @@ class FigmaAppController {
           </div>
         </div>
       `;
+    } else if (res.attente) {
+      body.innerHTML = `
+        <div style="text-align: center;">
+          <div style="width: 52px; height: 52px; background: #fffbeb; color: #d97706; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; font-size: 1.5rem;">
+            ⏳
+          </div>
+          <h3 style="font-size: 1.25rem; font-weight: 800; margin-bottom: 6px; color: #b45309;">Paiement conservé EN ATTENTE</h3>
+          <p style="font-size: 0.85rem; color: #4b5563; margin-bottom: 18px;">
+            ${res.erreur || 'La confirmation prestataire n’a pas encore été reçue.'}
+          </p>
+          <div style="background: #fffbeb; border: 1px solid #fef3c7; border-radius: 8px; padding: 12px; font-size: 0.8rem; color: #92400e; text-align: left; margin-bottom: 20px;">
+            Règle RF04 : La vente <strong>${transaction.refVente}</strong> n'est pas supposée réussie. Vérification ultérieure requise.
+          </div>
+          <div style="display: flex; gap: 10px;">
+            <button id="btnModalReconcile" class="btn btn-black" style="flex: 1;">
+              Vérifier le statut API
+            </button>
+            <button class="btn btn-white" onclick="document.getElementById('resultModal').classList.remove('active')">
+              Fermer
+            </button>
+          </div>
+        </div>
+      `;
+      setTimeout(() => {
+        document.getElementById('btnModalReconcile')?.addEventListener('click', async () => {
+          const btnRec = document.getElementById('btnModalReconcile');
+          btnRec.disabled = true;
+          btnRec.textContent = 'Interrogation API...';
+          const rep = await apiMock.interrogerStatut(transaction.id);
+          this.render();
+          const refreshed = store.transactions.find(t => t.id === transaction.id) || transaction;
+          this.afficherResultat(refreshed, { succes: rep?.verified_status === 'reussi' });
+        });
+      }, 0);
     } else {
       body.innerHTML = `
         <div style="text-align: center;">
@@ -460,6 +521,11 @@ class FigmaAppController {
   }
 
   exporterTransactionsCsv() {
+    if (store.backendConnecte) {
+      window.location.href = '/api/v1/transactions/export';
+      return;
+    }
+
     const entetes = ['Ref_Vente', 'ID_Paiement', 'Date', 'Client', 'Telephone', 'Operateur', 'Montant_FCFA', 'Statut', 'Ref_Externe'];
     const lignes = store.transactions.map(t => [
       t.refVente,
@@ -486,17 +552,17 @@ class FigmaAppController {
   // --- RAPPORTS (PAGE 4 FIGMA) ---
   renderRapports() {
     const kpis = store.getKPIs();
-    const total = kpis.totalEncaisse || 387000;
+    const total = kpis.totalEncaisse || 0;
 
-    const waveTotal = kpis.statsOperateurs.wave?.totalOp || 174150;
-    const orangeTotal = kpis.statsOperateurs.orange?.totalOp || 116100;
-    const mtnTotal = kpis.statsOperateurs.mtn?.totalOp || 58050;
-    const moovTotal = kpis.statsOperateurs.moov?.totalOp || 38700;
+    const waveTotal = kpis.statsOperateurs.wave?.totalOp || 0;
+    const orangeTotal = kpis.statsOperateurs.orange?.totalOp || 0;
+    const mtnTotal = kpis.statsOperateurs.mtn?.totalOp || 0;
+    const moovTotal = kpis.statsOperateurs.moov?.totalOp || 0;
 
-    const wavePct = total > 0 ? Math.round((waveTotal / total) * 100) : 45;
-    const orangePct = total > 0 ? Math.round((orangeTotal / total) * 100) : 30;
-    const mtnPct = total > 0 ? Math.round((mtnTotal / total) * 100) : 15;
-    const moovPct = total > 0 ? Math.round((moovTotal / total) * 100) : 10;
+    const wavePct = total > 0 ? Math.round((waveTotal / total) * 100) : 0;
+    const orangePct = total > 0 ? Math.round((orangeTotal / total) * 100) : 0;
+    const mtnPct = total > 0 ? Math.round((mtnTotal / total) * 100) : 0;
+    const moovPct = total > 0 ? Math.round((moovTotal / total) * 100) : 0;
 
     const wEl = document.getElementById('repWavePercent');
     const oEl = document.getElementById('repOrangePercent');
@@ -507,6 +573,15 @@ class FigmaAppController {
     if (oEl) oEl.textContent = `${orangePct}% (${formatFCFA(orangeTotal)})`;
     if (mEl) mEl.textContent = `${mtnPct}% (${formatFCFA(mtnTotal)})`;
     if (movEl) movEl.textContent = `${moovPct}% (${formatFCFA(moovTotal)})`;
+
+    const setFill = (cls, pct) => {
+      const el = document.querySelector(`.progress-bar-fill.${cls}`);
+      if (el) el.style.width = `${pct}%`;
+    };
+    setFill('fill-wave', wavePct);
+    setFill('fill-orange', orangePct);
+    setFill('fill-mtn', mtnPct);
+    setFill('fill-moov', moovPct);
   }
 
   // --- SIMULATEUR API & LOGS ---
@@ -550,19 +625,24 @@ class FigmaAppController {
     `).join('');
 
     container.querySelectorAll('.scenario-card-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const sc = btn.dataset.sc;
-        apiMock.setScenario(sc);
         container.querySelectorAll('.scenario-card-btn').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
-
-        apiMock.logRequete('CONFIG', 'SIMULATEUR', { scenario_choisi: sc }, { status: 'Actif pour le prochain paiement' }, 200);
+        await apiMock.setScenario(sc);
       });
     });
   }
 
   initialiserTerminalLogs() {
     apiMock.logRequete('INIT', 'https://api.orcadeco.ci/v1/gateway', { etablissement: 'IIT 2026-2027', marcory: true }, { operateurs: ['Wave', 'Orange', 'MTN', 'Moov'] }, 200);
+  }
+
+  renderAllTerminalLogs(logs) {
+    const list = document.getElementById('terminalLogsList');
+    if (!list) return;
+    list.innerHTML = '';
+    [...logs].reverse().forEach(log => this.renderLogTerminal(log));
   }
 
   renderLogTerminal(log) {
