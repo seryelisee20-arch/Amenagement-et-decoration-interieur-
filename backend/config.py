@@ -261,15 +261,4 @@ OPERATEURS_META = [
         "frais": "1%",
         "actif": True,
     },
-    {
-        "id": "moov",
-        "nom": "Moov Money CI",
-        "badge": "Moov Money",
-        "couleur": "#005ca9",
-        "modes": ["push_notification", "ussd"],
-        "codeUssd": "*155#",
-        "delaiEstime": "6 à 14 secondes",
-        "frais": "1%",
-        "actif": True,
-    },
 ]

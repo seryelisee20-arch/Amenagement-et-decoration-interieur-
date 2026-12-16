@@ -514,8 +514,7 @@ class OrcaAppController {
     const nomOp = {
       wave: 'Wave',
       orange: 'Orange Money',
-      mtn: 'MTN Mobile Money',
-      moov: 'Moov Money'
+      mtn: 'MTN Mobile Money'
     }[this.operateurActif] || 'Mobile Money';
 
     btn.textContent = `Payer ${formatFCFA(this.montantCommande)} avec ${nomOp}`;
@@ -1043,7 +1042,7 @@ class OrcaAppController {
   }
 
   initialiserTerminalLogs() {
-    apiMock.logRequete('INIT', 'https://api.orcadeco.ci/v1/gateway', { boutique: 'ORCA Déco Marcory', actif: true }, { operateurs: ['Wave', 'Orange', 'MTN', 'Moov'] }, 200);
+    apiMock.logRequete('INIT', 'https://api.orcadeco.ci/v1/gateway', { boutique: 'ORCA Déco Marcory', actif: true }, { operateurs: ['Wave', 'Orange', 'MTN'] }, 200);
   }
 
   renderAllTerminalLogs(logs) {

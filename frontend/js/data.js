@@ -12,11 +12,10 @@ export const PAYS_MOBILE_MONEY = [
     nom: "Côte d'Ivoire",
     digits: [10],
     mobilePrefixes: ['01', '05', '07'],
-    operateurs: ['wave', 'orange', 'mtn', 'moov'],
+    operateurs: ['wave', 'orange', 'mtn'],
     operatorPrefixes: {
       orange: ['07'],
       mtn: ['05'],
-      moov: ['01'],
       wave: ['01', '05', '07']
     },
     exemple: '07 48 92 11 22'
@@ -38,7 +37,7 @@ export const PAYS_MOBILE_MONEY = [
     nom: 'Mali',
     digits: [8],
     mobilePrefixes: ['5', '6', '7', '8', '9'],
-    operateurs: ['orange', 'moov', 'wave'],
+    operateurs: ['orange', 'wave'],
     exemple: '70 12 34 56'
   },
   {
@@ -48,7 +47,7 @@ export const PAYS_MOBILE_MONEY = [
     nom: 'Burkina Faso',
     digits: [8],
     mobilePrefixes: ['0', '5', '6', '7'],
-    operateurs: ['orange', 'moov', 'wave'],
+    operateurs: ['orange', 'wave'],
     exemple: '70 12 34 56'
   },
   {
@@ -58,18 +57,8 @@ export const PAYS_MOBILE_MONEY = [
     nom: 'Bénin',
     digits: [10],
     mobilePrefixes: ['01'],
-    operateurs: ['mtn', 'moov'],
+    operateurs: ['mtn'],
     exemple: '01 97 12 34 56'
-  },
-  {
-    dial: '+228',
-    iso: 'TG',
-    drapeau: '🇹🇬',
-    nom: 'Togo',
-    digits: [8],
-    mobilePrefixes: ['7', '9'],
-    operateurs: ['moov'],
-    exemple: '90 12 34 56'
   },
   {
     dial: '+224',
@@ -90,16 +79,6 @@ export const PAYS_MOBILE_MONEY = [
     mobilePrefixes: ['6'],
     operateurs: ['orange', 'mtn'],
     exemple: '67 12 34 56 7'
-  },
-  {
-    dial: '+227',
-    iso: 'NE',
-    drapeau: '🇳🇪',
-    nom: 'Niger',
-    digits: [8],
-    mobilePrefixes: ['8', '9'],
-    operateurs: ['moov'],
-    exemple: '90 12 34 56'
   },
   {
     dial: '+242',
@@ -161,22 +140,6 @@ export const OPERATEURS = [
     tauxSuccesHistorique: '98.2%',
     description: 'Débit direct sur votre compte MTN MoMo après confirmation par code secret.',
     instructions: 'Une notification push est envoyée sur votre téléphone pour approuver le montant exact.'
-  },
-  {
-    id: 'moov',
-    nom: 'Moov Money CI',
-    badge: 'Moov Money',
-    couleur: '#005ca9',
-    couleurTexte: '#ffffff',
-    couleurSecondaire: '#78be20',
-    prefixeDefaut: '01',
-    modes: ['push_notification', 'ussd'],
-    codeUssd: '*155#',
-    delaiEstime: '6 à 14 secondes',
-    frais: '1%',
-    tauxSuccesHistorique: '96.5%',
-    description: 'Règlement rapide par Moov Money Côte d’Ivoire (Menu *155# ou application Moov Money).',
-    instructions: 'Un message Flash USSD s’affichera sur votre écran Moov pour renseigner votre code secret.'
   }
 ];
 
