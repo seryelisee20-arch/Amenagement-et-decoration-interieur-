@@ -1,7 +1,23 @@
 ORCA Deco CI - Paiement Mobile Money
+Projet L3 Genie logiciel (IIT 2026-2027)
 
-Pour lancer le projet en local :
+Etudiant : Christ-elisee Sery
+Enseignant : Sedrick Kouagni
+Entreprise : ORCA Deco CI (Marcory) - Responsable : M. Kore
+
+Objectif :
+Integrer le paiement Mobile Money (Wave, Orange Money, MTN MoMo, Moov Money) au suivi des ventes d'ORCA Deco CI.
+
+Contenu de l'application :
+- Tableau de bord : total encaisse, transactions reussies, en attente ou echouees
+- Espace client : choix de l'operateur, controle du numero (chiffres uniquement et indicatif pays valide), recu
+- Historique : recherche, verification API (rapprochement) et export CSV
+- Rapports : repartition par operateur
+- Back-end Python + SQLite (API REST et tests dans backend/tests/test_api.py)
+
+Site en ligne :
+https://amenagement-et-decoration-interieur.vercel.app
+
+Lancer en local :
 python backend/app.py
-
-Lien d'acces local :
-http://127.0.0.1:5173
+Puis ouvrir : http://127.0.0.1:5173
