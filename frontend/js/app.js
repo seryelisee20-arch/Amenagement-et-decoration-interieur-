@@ -14,7 +14,10 @@ class OrcaAppController {
   constructor() {
     this.pageActive = 'overview';
     this.operateurActif = 'wave';
-    this.montantCommande = 387000;
+    this.selectionCheckout = {
+      'ORC-SAL-01': 1
+    };
+    this.montantCommande = 485000;
   }
 
   async init() {
@@ -249,37 +252,107 @@ class OrcaAppController {
   }
 
   // --- ARTICLES DANS L'ESPACE CLIENT ---
+  getArticlesCheckoutSelectionnes() {
+    const produits = store.produits || [];
+    return produits
+      .filter(p => (this.selectionCheckout[p.id] || 0) > 0 && p.stock > 0)
+      .map(p => ({
+        id: p.id,
+        nom: p.nom,
+        qte: Math.min(this.selectionCheckout[p.id], p.stock),
+        prix: p.prix
+      }));
+  }
+
   renderCheckoutArticles() {
     const container = document.getElementById('checkoutItemsList');
     if (!container) return;
 
-    const articles = [
-      {
-        nom: "Canapé d'Angle Velours Assinie",
-        desc: "Coloris Bleu Nuit • 5 places modulable",
-        prix: 280000,
-        img: "https://images.unsplash.com/photo-1555041469-a586c61ea9bc?w=200&auto=format&fit=crop&q=80"
-      },
-      {
-        nom: "Table Basse Marbre & Chêne Bietry",
-        desc: "Plateau biseauté • Piétement doré",
-        prix: 107000,
-        img: "https://images.unsplash.com/photo-1533090161767-e6ffed986c88?w=200&auto=format&fit=crop&q=80"
-      }
-    ];
+    const imagesParId = {
+      'ORC-SAL-01': 'https://images.unsplash.com/photo-1555041469-a586c61ea9bc?w=200&auto=format&fit=crop&q=80',
+      'ORC-TAB-02': 'https://images.unsplash.com/photo-1533090161767-e6ffed986c88?w=200&auto=format&fit=crop&q=80',
+      'ORC-LIT-03': 'https://images.unsplash.com/photo-1505693416388-ac5ce068fe85?w=200&auto=format&fit=crop&q=80',
+      'ORC-FAU-04': 'https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=200&auto=format&fit=crop&q=80',
+      'ORC-BUF-05': 'https://images.unsplash.com/photo-1538688525198-9b88f6f53126?w=200&auto=format&fit=crop&q=80',
+      'ORC-LUM-06': 'https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=200&auto=format&fit=crop&q=80',
+      'ORC-DEC-07': 'https://images.unsplash.com/photo-1600166898405-da9535204843?w=200&auto=format&fit=crop&q=80',
+      'ORC-DEC-08': 'https://images.unsplash.com/photo-1618220179428-22790b461013?w=200&auto=format&fit=crop&q=80'
+    };
+    const fallbackImg = 'https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=200&auto=format&fit=crop&q=80';
 
-    container.innerHTML = articles.map(art => `
-      <div class="product-item-row">
-        <img src="${art.img}" class="product-thumb" alt="${art.nom}" onerror="this.src='https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=200&auto=format&fit=crop&q=80'" />
-        <div style="flex: 1;">
-          <div class="product-name">${art.nom}</div>
-          <div class="product-sub">${art.desc}</div>
+    const produits = store.produits || [];
+    container.innerHTML = produits.map(p => {
+      const qte = this.selectionCheckout[p.id] || 0;
+      const selected = qte > 0 && p.stock > 0;
+      const epuise = p.stock <= 0;
+      const img = imagesParId[p.id] || fallbackImg;
+      const sousTotal = selected ? p.prix * qte : p.prix;
+
+      return `
+        <div class="product-item-row selectable ${selected ? 'selected' : ''}" data-product-id="${p.id}" style="${epuise ? 'opacity: 0.5; cursor: not-allowed;' : ''}">
+          <input
+            type="checkbox"
+            class="product-checkbox"
+            data-toggle-id="${p.id}"
+            ${selected ? 'checked' : ''}
+            ${epuise ? 'disabled' : ''}
+            aria-label="Sélectionner ${p.nom}"
+          />
+          <img src="${img}" class="product-thumb" alt="${p.nom}" onerror="this.src='${fallbackImg}'" />
+          <div style="flex: 1; min-width: 0;">
+            <div class="product-name">${p.nom}</div>
+            <div class="product-sub">${p.categorie} • Stock : ${p.stock}</div>
+            ${selected ? `
+              <div class="product-qty-controls">
+                <button type="button" class="qty-btn" data-qty-delta="-1" data-id="${p.id}" aria-label="Diminuer la quantité">−</button>
+                <span class="qty-value">${qte}</span>
+                <button type="button" class="qty-btn" data-qty-delta="1" data-id="${p.id}" aria-label="Augmenter la quantité">+</button>
+              </div>
+            ` : ''}
+          </div>
+          <div style="font-weight: 700; font-size: 0.88rem; white-space: nowrap;">
+            ${formatFCFA(sousTotal)}
+          </div>
         </div>
-        <div style="font-weight: 700; font-size: 0.9rem;">
-          ${formatFCFA(art.prix)}
-        </div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
+
+    container.querySelectorAll('.product-item-row.selectable').forEach(row => {
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('.qty-btn')) return;
+        const pid = row.dataset.productId;
+        const prod = produits.find(item => item.id === pid);
+        if (!prod || prod.stock <= 0) return;
+
+        if (e.target.matches('.product-checkbox')) {
+          this.selectionCheckout[pid] = e.target.checked ? 1 : 0;
+        } else {
+          this.selectionCheckout[pid] = (this.selectionCheckout[pid] || 0) > 0 ? 0 : 1;
+        }
+        this.renderCheckoutArticles();
+      });
+    });
+
+    container.querySelectorAll('.qty-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const pid = btn.dataset.id;
+        const delta = Number(btn.dataset.qtyDelta || 0);
+        const prod = produits.find(item => item.id === pid);
+        if (!prod) return;
+        const nextQty = Math.max(0, Math.min(prod.stock, (this.selectionCheckout[pid] || 0) + delta));
+        this.selectionCheckout[pid] = nextQty;
+        this.renderCheckoutArticles();
+      });
+    });
+
+    const selectedItems = this.getArticlesCheckoutSelectionnes();
+    this.montantCommande = selectedItems.reduce((sum, item) => sum + item.prix * item.qte, 0);
+
+    const elSub = document.getElementById('checkoutOrderSubtotal');
+    const elTotal = document.getElementById('checkoutOrderGrandTotal');
+    if (elSub) elSub.textContent = formatFCFA(this.montantCommande);
+    if (elTotal) elTotal.textContent = formatFCFA(this.montantCommande);
 
     this.mettreAJourBoutonPaiement();
   }
@@ -425,9 +498,16 @@ class OrcaAppController {
     const btn = document.getElementById('btnSubmitPayment');
     if (!btn) return;
 
+    if (this.montantCommande <= 0) {
+      btn.disabled = true;
+      btn.textContent = 'Sélectionnez au moins un article';
+      return;
+    }
+    btn.disabled = false;
+
     const inputTel = document.getElementById('checkoutPhoneInput');
     if (!inputTel) {
-      btn.textContent = `Payer ${formatFCFA(this.montantCommande)} via FineoPay`;
+      btn.textContent = `Payer ${formatFCFA(this.montantCommande)} via Paystack`;
       return;
     }
 
@@ -443,6 +523,12 @@ class OrcaAppController {
 
   // --- TRAITEMENT DU PAIEMENT (BOUTIQUE / ESPACE CLIENT) ---
   async lancerPaiement() {
+    const articlesSelectionnes = this.getArticlesCheckoutSelectionnes();
+    if (articlesSelectionnes.length === 0 || this.montantCommande <= 0) {
+      alert('Veuillez sélectionner au moins un article dans les détails de la réservation.');
+      return;
+    }
+
     const hasPhoneInput = Boolean(document.getElementById('checkoutPhoneInput'));
     let telephoneClient = '';
     if (hasPhoneInput) {
@@ -457,7 +543,7 @@ class OrcaAppController {
     const btn = document.getElementById('btnSubmitPayment');
     if (btn) {
       btn.disabled = true;
-      btn.textContent = 'Redirection vers FineoPay...';
+      btn.textContent = 'Préparation du paiement sécurisé...';
     }
 
     const useHostedCheckout = apiMock.scenarioActif === SCENARIOS_SIMULATION.SUCCES;
@@ -473,10 +559,7 @@ class OrcaAppController {
         adresse: 'Marcory Zone 4, Abidjan'
       },
       operateur: this.operateurActif,
-      articles: [
-        { id: 'ORC-SAL-01', nom: "Canapé d'Angle Assinie", qte: 1, prix: 280000 },
-        { id: 'ORC-TAB-02', nom: "Table Basse Bietry", qte: 1, prix: 107000 }
-      ],
+      articles: articlesSelectionnes,
       vendeur: 'Espace Client ORCA Déco',
       scenarioOverride: useHostedCheckout ? SCENARIOS_SIMULATION.TIMEOUT_ATTENTE : null,
       useHostedCheckout
