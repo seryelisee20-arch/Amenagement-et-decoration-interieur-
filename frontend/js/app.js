@@ -489,8 +489,12 @@ class OrcaAppController {
 
     this.render();
     const hostedUrl = res.launchUrl || res.waveLaunchUrl;
-    if (hostedUrl) {
-      window.location.href = hostedUrl;
+    if (hostedUrl && res.transaction) {
+      if (res.providerGateway === 'fineopay_link') {
+        this.afficherRedirectionFineoPay(res.transaction, hostedUrl);
+      } else {
+        window.location.href = hostedUrl;
+      }
       return;
     }
     if (isWaveDirect && res.transaction) {
@@ -498,6 +502,80 @@ class OrcaAppController {
       return;
     }
     this.afficherResultat(res.transaction, res);
+  }
+
+  afficherRedirectionFineoPay(transaction, fineopayUrl) {
+    const modal = this.resultModal;
+    const body = document.getElementById('resultModalBody');
+    if (!modal || !body) {
+      window.location.href = fineopayUrl;
+      return;
+    }
+
+    const opLabels = {
+      wave: 'Wave',
+      orange: 'Orange Money',
+      mtn: 'MTN Mobile Money',
+      moov: 'Moov Money'
+    };
+    const opLabel = opLabels[transaction.operateur] || transaction.operateur.toUpperCase();
+    const telComplet = transaction.client?.telephone || '';
+    const digitsOnly = telComplet.replace(/^\+\d+\s*/, '').replace(/\s+/g, '');
+
+    body.innerHTML = `
+      <div style="text-align: center;">
+        <div style="width: 48px; height: 48px; border-radius: 12px; background: #0f172a; color: #ffffff; font-weight: 900; font-size: 1.15rem; display: flex; align-items: center; justify-content: center; margin: 0 auto 12px;">
+          FP
+        </div>
+        <h3 style="font-size: 1.18rem; font-weight: 800; margin-bottom: 6px;">Finaliser sur FineoPay</h3>
+        <p style="font-size: 0.83rem; color: #6b7280; margin-bottom: 14px; line-height: 1.45;">
+          Votre numéro a bien été validé pour <strong>${opLabel}</strong>. Utilisez exactement ces mêmes informations sur FineoPay :
+        </p>
+
+        <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; text-align: left; font-size: 0.84rem; margin-bottom: 16px;">
+          <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+            <span style="color: #64748b;">Opérateur à choisir :</span>
+            <strong>${opLabel}</strong>
+          </div>
+          <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+            <span style="color: #64748b;">Numéro validé :</span>
+            <strong style="color: #0f172a;">${digitsOnly || telComplet}</strong>
+          </div>
+          <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+            <span style="color: #64748b;">Montant exact :</span>
+            <strong style="color: #059669;">${formatFCFA(transaction.montant)}</strong>
+          </div>
+          <div style="display: flex; justify-content: space-between;">
+            <span style="color: #64748b;">Référence ORCA :</span>
+            <code>${transaction.refVente}</code>
+          </div>
+        </div>
+
+        <div id="fineopayCopyHint" style="font-size: 0.76rem; color: #059669; min-height: 18px; margin-bottom: 10px;"></div>
+
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          <button type="button" id="btnGoToFineoPay" class="btn btn-black" style="width: 100%; padding: 13px;">
+            Copier le numéro (${digitsOnly}) et ouvrir FineoPay
+          </button>
+          <button type="button" class="btn btn-white" style="width: 100%;" onclick="document.getElementById('resultModal').classList.remove('active')">
+            Fermer (commande conservée en attente)
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btnGoToFineoPay')?.addEventListener('click', async () => {
+      if (digitsOnly) {
+        try {
+          await navigator.clipboard.writeText(digitsOnly);
+          const hint = document.getElementById('fineopayCopyHint');
+          if (hint) hint.textContent = `Numéro ${digitsOnly} copié ! Collez-le sur FineoPay.`;
+        } catch (e) {}
+      }
+      window.location.href = fineopayUrl;
+    });
+
+    modal.classList.add('active');
   }
 
   redirigerVersCheckoutWave(transaction) {

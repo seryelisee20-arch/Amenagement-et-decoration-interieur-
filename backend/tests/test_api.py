@@ -493,6 +493,38 @@ class OrcaBackendApiTests(unittest.TestCase):
         self.assertEqual(p_data["transaction"]["statut"], "en_attente")
         self.assertEqual(p_data["transaction"]["client"]["telephone"], "Saisi sur FineoPay")
 
+        # Vérifier qu'un numéro invalide comme 93777777 pour Moov CI est rejeté (400)
+        bad_moov_status, _ = self._request(
+            "POST",
+            "/api/v1/payments/initiate",
+            {
+                "canal": "en_ligne",
+                "operateur": "moov",
+                "montant": 93383,
+                "client": {"nom": "Client ORCA", "telephone": "+225 93 77 77 77"},
+                "scenario": "timeout_attente",
+                "useHostedCheckout": True,
+            },
+        )
+        self.assertEqual(bad_moov_status, 400)
+
+        # Vérifier qu'un numéro Moov CI valide (01...) est accepté avec le lien FineoPay
+        ok_moov_status, ok_moov_data = self._request(
+            "POST",
+            "/api/v1/payments/initiate",
+            {
+                "canal": "en_ligne",
+                "operateur": "moov",
+                "montant": 387000,
+                "client": {"nom": "Client ORCA", "telephone": "+225 01 54 85 40 53"},
+                "scenario": "timeout_attente",
+                "useHostedCheckout": True,
+            },
+        )
+        self.assertEqual(ok_moov_status, 202)
+        self.assertEqual(ok_moov_data.get("providerGateway"), "fineopay_link")
+        self.assertEqual(ok_moov_data["transaction"]["client"]["telephone"], "+225 01 54 85 40 53")
+
 
 if __name__ == "__main__":
     unittest.main()
