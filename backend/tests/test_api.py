@@ -624,6 +624,108 @@ class OrcaBackendApiTests(unittest.TestCase):
             gateway.CINETPAY_SITE_ID = old_site
             gateway.urllib.request.urlopen = old_urlopen
 
+    def test_16_paystack_ci_checkout_webhook_and_verify(self):
+        import hashlib
+        import hmac
+
+        h_status, h_data = self._request("GET", "/api/v1/health")
+        self.assertEqual(h_status, 200)
+        self.assertIn("paystackConfigured", h_data)
+        self.assertFalse(h_data["paystackConfigured"])
+
+        from backend import gateway
+        old_key = gateway.PAYSTACK_SECRET_KEY
+        old_urlopen = gateway.urllib.request.urlopen
+        captured_payload = {}
+
+        class FakePaystackResp:
+            status = 200
+
+            def __init__(self, d):
+                self._b = json.dumps(d).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def read(self):
+                return self._b
+
+        def mock_urlopen(req, *args, **kwargs):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "api.paystack.co/transaction/initialize" in url:
+                nonlocal captured_payload
+                captured_payload = json.loads(req.data.decode("utf-8"))
+                return FakePaystackResp({
+                    "status": True,
+                    "data": {
+                        "authorization_url": "https://checkout.paystack.com/orca123test",
+                        "reference": captured_payload["reference"],
+                    },
+                })
+            if "api.paystack.co/transaction/verify/" in url:
+                return FakePaystackResp({
+                    "status": True,
+                    "data": {
+                        "status": "success",
+                        "amount": 38700000,
+                        "currency": "XOF",
+                    },
+                })
+            return old_urlopen(req, *args, **kwargs)
+
+        gateway.PAYSTACK_SECRET_KEY = "sk_test_paystack_orca_ci_demo"
+        gateway.urllib.request.urlopen = mock_urlopen
+        try:
+            p_status, p_data = self._request(
+                "POST",
+                "/api/v1/payments/initiate",
+                {
+                    "canal": "en_ligne",
+                    "operateur": "wave",
+                    "montant": 387000,
+                    "client": {"nom": "Client ORCA", "telephone": "+225 07 48 92 11 22"},
+                    "articles": [{"id": "ORC-SAL-01", "nom": "Canapé", "qte": 1, "prix": 387000}],
+                    "scenario": "succes",
+                    "useHostedCheckout": True,
+                },
+            )
+            self.assertEqual(p_status, 202)
+            self.assertEqual(p_data.get("providerGateway"), "paystack")
+            self.assertEqual(p_data.get("launchUrl"), "https://checkout.paystack.com/orca123test")
+            # Paystack XOF doit envoyer montant * 100
+            self.assertEqual(captured_payload.get("amount"), 38700000)
+            self.assertEqual(captured_payload.get("currency"), "XOF")
+            self.assertEqual(p_data["transaction"]["statut"], "en_attente")
+            tx_id = p_data["transaction"]["id"]
+
+            wh_body = {"event": "charge.success", "data": {"reference": tx_id}}
+            raw_wh = json.dumps(wh_body).encode("utf-8")
+
+            # Sans signature HMAC-SHA512 valide -> 401
+            bad_wh, _ = self._request("POST", "/api/v1/webhooks/paystack", wh_body, headers={"x-paystack-signature": "bad"})
+            self.assertEqual(bad_wh, 401)
+
+            # Avec signature HMAC-SHA512 valide -> vérifie /transaction/verify et passe à payee
+            valid_sig = hmac.new(b"sk_test_paystack_orca_ci_demo", raw_wh, hashlib.sha512).hexdigest()
+            req = urllib.request.Request(
+                f"{self.base_url}/api/v1/webhooks/paystack",
+                data=raw_wh,
+                headers={"Content-Type": "application/json", "x-paystack-signature": valid_sig},
+                method="POST",
+            )
+            with urllib.request.urlopen(req) as resp:
+                self.assertEqual(resp.status, 200)
+                cb_data = json.loads(resp.read().decode("utf-8"))
+            self.assertTrue(cb_data["acknowledged"])
+            self.assertEqual(cb_data["transaction"]["statut"], "reussi")
+            self.assertEqual(cb_data["transaction"]["statutVente"], "payee")
+        finally:
+            gateway.PAYSTACK_SECRET_KEY = old_key
+            gateway.urllib.request.urlopen = old_urlopen
+
 
 if __name__ == "__main__":
     unittest.main()

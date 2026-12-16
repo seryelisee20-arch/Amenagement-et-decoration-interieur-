@@ -20,6 +20,15 @@ DB_PATH = Path(os.environ.get("ORCA_DB_PATH", _DEFAULT_DB))
 SERVER_HOST = os.environ.get("ORCA_HOST", "127.0.0.1")
 SERVER_PORT = int(os.environ.get("ORCA_PORT", "5173"))
 
+# Passerelle Paystack Côte d'Ivoire (strictement côté serveur)
+PAYSTACK_BASE_URL = os.environ.get("PAYSTACK_BASE_URL", "https://api.paystack.co").strip().rstrip("/")
+PAYSTACK_SECRET_KEY = os.environ.get("PAYSTACK_SECRET_KEY", "").strip()
+PAYSTACK_DEFAULT_EMAIL = os.environ.get("PAYSTACK_DEFAULT_EMAIL", "client@orca-deco.ci").strip()
+PAYSTACK_CALLBACK_URL = os.environ.get(
+    "PAYSTACK_CALLBACK_URL",
+    "https://amenagement-et-decoration-interieur.vercel.app/?paystack_return=1",
+).strip()
+
 # Passerelle CinetPay API v2 (strictement côté serveur)
 CINETPAY_BASE_URL = os.environ.get("CINETPAY_BASE_URL", "https://api-checkout.cinetpay.com/v2").strip().rstrip("/")
 CINETPAY_API_KEY = os.environ.get("CINETPAY_API_KEY", "").strip()

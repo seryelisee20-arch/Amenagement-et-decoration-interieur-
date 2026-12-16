@@ -32,7 +32,7 @@ class OrcaAppController {
     }
 
     this.render();
-    this.traiterRetourWave();
+    await this.traiterRetourWave();
 
     // Abonnement aux changements du Store
     store.abonner((evt, payload) => {
@@ -592,13 +592,14 @@ class OrcaAppController {
     window.location.href = `wave-checkout.html?${params.toString()}`;
   }
 
-  traiterRetourWave() {
+  async traiterRetourWave() {
     const params = new URLSearchParams(window.location.search);
     const waveStatus = params.get('wave_status');
     const fineopayReturn = params.get('fineopay_return');
     const cinetpayReturn = params.get('cinetpay_return');
-    const txId = params.get('tx');
-    if (!waveStatus && !fineopayReturn && !cinetpayReturn) return;
+    const paystackReturn = params.get('paystack_return');
+    const txId = params.get('tx') || params.get('reference');
+    if (!waveStatus && !fineopayReturn && !cinetpayReturn && !paystackReturn) return;
 
     try {
       window.history.replaceState({}, '', window.location.pathname);
@@ -612,10 +613,16 @@ class OrcaAppController {
       sessionStorage.removeItem('orca_wave_pending_tx');
     } catch (e) {}
 
-    const tx = store.transactions.find(t => t.id === txId) || savedResult?.transaction || null;
+    let tx = store.transactions.find(t => t.id === txId || t.refExterne === txId) || savedResult?.transaction || null;
     if (!tx) return;
 
     this.navigate('checkout');
+
+    // Si retour depuis Paystack ou CinetPay, interroger le back-end pour vérifier réellement le paiement
+    if ((paystackReturn || cinetpayReturn) && tx.statut === 'en_attente' && store.backendConnecte) {
+      await apiMock.interrogerStatut(tx.id);
+      tx = store.transactions.find(t => t.id === tx.id) || tx;
+    }
 
     // Sécurité : on se fie uniquement au statut réel vérifié côté back-end (jamais à l'URL navigateur)
     if (tx.statut === 'reussi') {
@@ -633,12 +640,12 @@ class OrcaAppController {
       return;
     }
 
-    // Statut conservé EN ATTENTE tant que le webhook FineoPay ou le caissier ORCA n'a pas validé
+    // Statut conservé EN ATTENTE tant que la passerelle ou le caissier ORCA n'a pas validé
     this.render();
     this.afficherResultat(tx, {
       succes: false,
       attente: true,
-      erreur: "Demande enregistrée EN ATTENTE : la vente ne passe à PAYÉE qu'après confirmation serveur (webhook FineoPay) ou vérification dans l'onglet Transactions."
+      erreur: "Demande enregistrée EN ATTENTE : la vente ne passe à PAYÉE qu'après confirmation serveur de la passerelle ou vérification dans l'onglet Transactions."
     });
   }
 

@@ -40,6 +40,10 @@ from .config import (
     INTERNAL_WEBHOOK_SECRET,
     MOBILE_MONEY_COUNTRIES,
     OPERATEURS_VALIDES,
+    PAYSTACK_BASE_URL,
+    PAYSTACK_CALLBACK_URL,
+    PAYSTACK_DEFAULT_EMAIL,
+    PAYSTACK_SECRET_KEY,
     PROVIDER_CREDENTIALS,
     WAVE_BENEFICIARY_PHONE,
     WAVE_ERROR_URL,
@@ -524,13 +528,14 @@ def initiate_payment(body: dict[str, Any], db_path: Optional[Path] = None) -> di
             ref_vente=ref_vente,
         )
 
-    # 3) Si CinetPay v2, FineoPay ou Wave Business API est configuré, préparer l'URL de redirection hébergée
+    # 3) Si Paystack, CinetPay v2, FineoPay ou Wave Business API est configuré, préparer l'URL de redirection hébergée
+    paystack_launch_url = None
     cinetpay_launch_url = None
     fineopay_launch_url = None
     wave_launch_url = None
     fineopay_link_url = None
     if scenario in ("succes", "timeout_attente"):
-        cinetpay_launch_url = _try_create_cinetpay_checkout(
+        paystack_launch_url = _try_create_paystack_checkout(
             paiement_id=paiement_id,
             ref_vente=ref_vente,
             montant=montant,
@@ -539,7 +544,17 @@ def initiate_payment(body: dict[str, Any], db_path: Optional[Path] = None) -> di
             client_tel=client_tel,
             db_path=db_path,
         )
-        if not cinetpay_launch_url:
+        if not paystack_launch_url:
+            cinetpay_launch_url = _try_create_cinetpay_checkout(
+                paiement_id=paiement_id,
+                ref_vente=ref_vente,
+                montant=montant,
+                operateur=operateur,
+                client_nom=client_nom,
+                client_tel=client_tel,
+                db_path=db_path,
+            )
+        if not paystack_launch_url and not cinetpay_launch_url:
             fineopay_launch_url = _try_create_fineopay_checkout(
                 paiement_id=paiement_id,
                 ref_vente=ref_vente,
@@ -547,7 +562,7 @@ def initiate_payment(body: dict[str, Any], db_path: Optional[Path] = None) -> di
                 operateur=operateur,
                 db_path=db_path,
             )
-        if not cinetpay_launch_url and not fineopay_launch_url and operateur == "wave":
+        if not paystack_launch_url and not cinetpay_launch_url and not fineopay_launch_url and operateur == "wave":
             wave_launch_url = _try_create_wave_checkout_session(
                 paiement_id=paiement_id,
                 ref_vente=ref_vente,
@@ -555,7 +570,8 @@ def initiate_payment(body: dict[str, Any], db_path: Optional[Path] = None) -> di
                 db_path=db_path,
             )
         if (
-            not cinetpay_launch_url
+            not paystack_launch_url
+            and not cinetpay_launch_url
             and not fineopay_launch_url
             and not wave_launch_url
             and FINEOPAY_CHECKOUT_URL
@@ -563,13 +579,16 @@ def initiate_payment(body: dict[str, Any], db_path: Optional[Path] = None) -> di
         ):
             fineopay_link_url = FINEOPAY_CHECKOUT_URL
 
-    launch_url = cinetpay_launch_url or fineopay_launch_url or wave_launch_url or fineopay_link_url
+    launch_url = paystack_launch_url or cinetpay_launch_url or fineopay_launch_url or wave_launch_url or fineopay_link_url
     # Dès qu'une passerelle externe hébergée prend le relais, la transaction reste EN ATTENTE
     # jusqu'au callback serveur certifié (jamais marquée payée avant confirmation réelle).
     effective_scenario = "timeout_attente" if launch_url else scenario
 
     res = _resolve_gateway_scenario(paiement_id, ref_vente, ref_externe, operateur, montant, effective_scenario, provider_url, db_path)
-    if cinetpay_launch_url:
+    if paystack_launch_url:
+        res["launchUrl"] = paystack_launch_url
+        res["providerGateway"] = "paystack"
+    elif cinetpay_launch_url:
         res["launchUrl"] = cinetpay_launch_url
         res["providerGateway"] = "cinetpay"
     elif fineopay_launch_url:
@@ -586,6 +605,85 @@ def initiate_payment(body: dict[str, Any], db_path: Optional[Path] = None) -> di
     if operateur == "wave":
         res["waveLaunchUrl"] = launch_url
     return res
+
+
+def _try_create_paystack_checkout(
+    paiement_id: str,
+    ref_vente: str,
+    montant: int,
+    operateur: str,
+    client_nom: str = "Client ORCA",
+    client_tel: str = "",
+    db_path: Optional[Path] = None,
+) -> Optional[str]:
+    """
+    Initialise une session Paystack Checkout (POST /transaction/initialize) pour la Côte d'Ivoire (XOF).
+    Note : Paystack attend les montants XOF multipliés par 100 (sous-unité).
+    """
+    if not PAYSTACK_SECRET_KEY:
+        return None
+
+    url = f"{PAYSTACK_BASE_URL}/transaction/initialize"
+    sep = "&" if "?" in PAYSTACK_CALLBACK_URL else "?"
+    payload = {
+        "email": PAYSTACK_DEFAULT_EMAIL,
+        "amount": int(montant) * 100,
+        "currency": "XOF",
+        "reference": paiement_id,
+        "callback_url": f"{PAYSTACK_CALLBACK_URL}{sep}tx={paiement_id}",
+        "channels": ["mobile_money"],
+        "metadata": {
+            "paiement_id": paiement_id,
+            "ref_vente": ref_vente,
+            "operateur": operateur,
+            "client_nom": client_nom,
+            "client_tel": client_tel,
+        },
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {PAYSTACK_SECRET_KEY}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        nested = data.get("data") if isinstance(data.get("data"), dict) else {}
+        launch_url = nested.get("authorization_url") or data.get("authorization_url")
+        with get_connection(db_path) as conn:
+            if launch_url:
+                conn.execute(
+                    "UPDATE paiements SET ref_externe = ? WHERE id = ?",
+                    (paiement_id, paiement_id),
+                )
+            _record_api_log(
+                conn,
+                "POST",
+                url,
+                {"reference": paiement_id, "amount_subunits": payload["amount"], "currency": "XOF"},
+                {"status": data.get("status"), "authorization_url": launch_url},
+                200 if launch_url else 400,
+                paiement_id=paiement_id,
+                ref_vente=ref_vente,
+            )
+        return launch_url
+    except Exception as exc:
+        with get_connection(db_path) as conn:
+            _record_api_log(
+                conn,
+                "POST",
+                url,
+                {"reference": paiement_id, "amount_subunits": payload["amount"]},
+                {"error": str(exc)},
+                502,
+                paiement_id=paiement_id,
+                ref_vente=ref_vente,
+            )
+        return None
 
 
 def _try_create_cinetpay_checkout(
@@ -1274,10 +1372,124 @@ def handle_cinetpay_callback(
     }
 
 
+def _verify_paystack_transaction(
+    reference: str,
+    paiement_id: str,
+    ref_vente: str,
+    expected_amount: int,
+    db_path: Optional[Path] = None,
+) -> tuple[str, dict[str, Any]]:
+    """Interroge GET /transaction/verify/{reference} côté serveur sur Paystack."""
+    url = f"{PAYSTACK_BASE_URL}/transaction/verify/{reference}"
+    req = urllib.request.Request(
+        url,
+        headers={"Authorization": f"Bearer {PAYSTACK_SECRET_KEY}"},
+        method="GET",
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+
+    nested = data.get("data") if isinstance(data.get("data"), dict) else {}
+    raw_status = str(nested.get("status") or "").strip().lower()
+    paid_subunits = int(nested.get("amount") or 0)
+    expected_subunits = int(expected_amount) * 100
+
+    if raw_status == "success" and paid_subunits >= expected_subunits:
+        mapped_status = "reussi"
+    elif raw_status == "failed":
+        mapped_status = "echoue"
+    elif raw_status == "abandoned":
+        mapped_status = "annule"
+    else:
+        mapped_status = "en_attente"
+
+    with get_connection(db_path) as conn:
+        _record_api_log(
+            conn,
+            "GET",
+            url,
+            {"reference": reference},
+            {"status": raw_status, "amount_subunits": paid_subunits, "mapped": mapped_status},
+            200,
+            paiement_id=paiement_id,
+            ref_vente=ref_vente,
+        )
+    return mapped_status, data
+
+
+def handle_paystack_webhook(
+    raw_body: bytes,
+    headers: dict[str, str],
+    db_path: Optional[Path] = None,
+) -> dict[str, Any]:
+    """
+    Reçoit les webhooks Paystack (charge.success), contrôle la signature HMAC-SHA512
+    `x-paystack-signature` avec PAYSTACK_SECRET_KEY, puis vérifie la transaction via API.
+    """
+    if not PAYSTACK_SECRET_KEY:
+        raise PaymentValidationError(
+            "Clé secrète Paystack (PAYSTACK_SECRET_KEY) non configurée côté serveur.",
+            status_code=503,
+            code_erreur="PAYSTACK_NOT_CONFIGURED",
+        )
+
+    headers_lower = {str(k).lower(): str(v).strip() for k, v in headers.items()}
+    sig = headers_lower.get("x-paystack-signature", "")
+    expected_sig = hmac.new(PAYSTACK_SECRET_KEY.encode("utf-8"), raw_body, hashlib.sha512).hexdigest()
+    if not sig or not hmac.compare_digest(sig.lower(), expected_sig.lower()):
+        raise PaymentValidationError(
+            "Signature HMAC-SHA512 Paystack invalide ou absente.",
+            status_code=401,
+            code_erreur="INVALID_PAYSTACK_SIGNATURE",
+        )
+
+    try:
+        data = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PaymentValidationError("Payload webhook Paystack invalide.", 400, "INVALID_JSON") from exc
+
+    nested = data.get("data") if isinstance(data.get("data"), dict) else {}
+    ref = str(nested.get("reference") or data.get("reference") or "").strip()
+    if not ref:
+        raise PaymentValidationError("Référence transaction Paystack absente.", 400, "MISSING_REFERENCE")
+
+    tx = get_transaction(ref, db_path=db_path)
+    if not tx:
+        raise PaymentValidationError(
+            f"Référence Paystack inconnue '{ref}'. Aucune vente modifiée.",
+            status_code=404,
+            code_erreur="UNKNOWN_REFERENCE",
+        )
+
+    verified_status, verify_data = _verify_paystack_transaction(
+        reference=ref,
+        paiement_id=tx["id"],
+        ref_vente=tx["refVente"],
+        expected_amount=tx["montant"],
+        db_path=db_path,
+    )
+    msg_map = {
+        "reussi": ("200_PAYSTACK_SUCCESS", "Paiement vérifié auprès de Paystack. Vente confirmée PAYÉE."),
+        "echoue": ("402_PAYSTACK_FAILED", "Vérification Paystack : paiement refusé."),
+        "annule": ("403_PAYSTACK_ABANDONED", "Vérification Paystack : paiement abandonné."),
+        "en_attente": ("202_PAYSTACK_PENDING", "Vérification Paystack : transaction encore en attente."),
+    }
+    code_rep, msg = msg_map[verified_status]
+    updated_tx, was_duplicate = apply_payment_transition(tx["id"], verified_status, code_rep, msg, db_path=db_path)
+
+    return {
+        "acknowledged": True,
+        "provider": "paystack",
+        "already_processed": was_duplicate,
+        "paystack_verify": verify_data.get("data") or {},
+        "transaction": updated_tx,
+    }
+
+
 def reconcile_payment(paiement_id: str, db_path: Optional[Path] = None) -> dict[str, Any]:
     """
     RF07 : Interroge l'API du prestataire pour rapprocher une transaction.
-    Si CinetPay v2 est configuré, interroge réellement /v2/payment/check.
+    Si Paystack ou CinetPay v2 est configuré, interroge réellement leur endpoint de vérification.
     """
     tx = get_transaction(paiement_id, db_path=db_path)
     if not tx:
@@ -1286,6 +1498,34 @@ def reconcile_payment(paiement_id: str, db_path: Optional[Path] = None) -> dict[
             status_code=404,
             code_erreur="UNKNOWN_REFERENCE",
         )
+
+    if PAYSTACK_SECRET_KEY and tx["statut"] == "en_attente":
+        ref = tx["refExterne"] or tx["id"]
+        verified_status, _ = _verify_paystack_transaction(
+            reference=ref,
+            paiement_id=tx["id"],
+            ref_vente=tx["refVente"],
+            expected_amount=tx["montant"],
+            db_path=db_path,
+        )
+        msg_map = {
+            "reussi": ("200_PAYSTACK_SUCCESS", "Rapprochement Paystack réussi : paiement confirmé PAYÉ."),
+            "echoue": ("402_PAYSTACK_FAILED", "Rapprochement Paystack : paiement refusé."),
+            "annule": ("403_PAYSTACK_ABANDONED", "Rapprochement Paystack : paiement abandonné."),
+            "en_attente": ("202_PAYSTACK_PENDING", "Rapprochement Paystack : transaction toujours en attente."),
+        }
+        code_rep, msg = msg_map[verified_status]
+        updated_tx, _ = apply_payment_transition(tx["id"], verified_status, code_rep, msg, db_path=db_path)
+        return {
+            "reponse": {
+                "operator_ref": updated_tx["refExterne"],
+                "verified_status": updated_tx["statut"],
+                "statut_vente": updated_tx["statutVente"],
+                "amount": updated_tx["montant"],
+                "matched": updated_tx["statut"] == "reussi",
+            },
+            "transaction": updated_tx,
+        }
 
     if CINETPAY_API_KEY and CINETPAY_SITE_ID and tx["statut"] == "en_attente":
         cinetpay_tx_id = tx["refExterne"] or re.sub(r"[^A-Za-z0-9]", "", tx["id"])

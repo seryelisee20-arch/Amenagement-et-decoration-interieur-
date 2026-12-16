@@ -30,6 +30,7 @@ from backend.config import (
     FINEOPAY_CHECKOUT_URL,
     FRONTEND_DIR,
     OPERATEURS_META,
+    PAYSTACK_SECRET_KEY,
     SERVER_HOST,
     SERVER_PORT,
 )
@@ -48,6 +49,7 @@ from backend.gateway import (
     PaymentValidationError,
     handle_cinetpay_callback,
     handle_fineopay_callback,
+    handle_paystack_webhook,
     handle_webhook,
     initiate_payment,
     reconcile_payment,
@@ -155,6 +157,7 @@ class OrcaRequestHandler(BaseHTTPRequestHandler):
                         "status": "ok",
                         "service": "orca-deco-ci-backend",
                         "database": "sqlite",
+                        "paystackConfigured": bool(PAYSTACK_SECRET_KEY),
                         "cinetpayConfigured": bool(CINETPAY_API_KEY and CINETPAY_SITE_ID),
                         "fineopayConfigured": bool(FINEOPAY_BUSINESS_CODE and FINEOPAY_API_KEY),
                         "fineopayLinkConfigured": bool(FINEOPAY_CHECKOUT_URL),
@@ -263,6 +266,13 @@ class OrcaRequestHandler(BaseHTTPRequestHandler):
                 raw = self._read_raw_body()
                 headers_dict = {k: v for k, v in self.headers.items()}
                 result = handle_cinetpay_callback(raw, headers_dict, db_path=db_path)
+                self._send_json(200, result)
+                return
+
+            if path == "/api/v1/webhooks/paystack":
+                raw = self._read_raw_body()
+                headers_dict = {k: v for k, v in self.headers.items()}
+                result = handle_paystack_webhook(raw, headers_dict, db_path=db_path)
                 self._send_json(200, result)
                 return
 
