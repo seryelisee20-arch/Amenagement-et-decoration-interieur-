@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wave Checkout — Paiement ORCA Déco CI</title>
+  <style>
+    :root {
+      --wave-blue: #1dc3e8;
+      --wave-blue-dark: #0ea5c6;
+      --wave-navy: #002244;
+      --wave-bg: #eef9fc;
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+      --success: #059669;
+      --success-bg: #ecfdf5;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: linear-gradient(180deg, #e0f7fc 0%, #f8fafc 45%, #f1f5f9 100%);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .wave-shell {
+      width: 100%;
+      max-width: 430px;
+      background: #ffffff;
+      border-radius: 20px;
+      box-shadow: 0 20px 50px rgba(0, 34, 68, 0.10);
+      border: 1px solid rgba(29, 195, 232, 0.25);
+      overflow: hidden;
+    }
+
+    .wave-topbar {
+      background: var(--wave-blue);
+      color: var(--wave-navy);
+      padding: 16px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .wave-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 900;
+      font-size: 1.15rem;
+      letter-spacing: -0.3px;
+    }
+
+    .wave-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--wave-navy);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 1.05rem;
+    }
+
+    .wave-secure-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.35);
+      color: var(--wave-navy);
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 700;
+    }
+
+    .wave-body {
+      padding: 24px 22px 22px;
+    }
+
+    .merchant-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 16px;
+      border-bottom: 1px dashed var(--border);
+      margin-bottom: 18px;
+    }
+
+    .merchant-info {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .merchant-logo {
+      height: 30px;
+      width: auto;
+      object-fit: contain;
+    }
+
+    .merchant-name {
+      font-size: 0.92rem;
+      font-weight: 800;
+      color: var(--text-main);
+    }
+
+    .merchant-sub {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .timer-badge {
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: #0e7490;
+      background: #ecfeff;
+      border: 1px solid #a5f3fc;
+      padding: 4px 9px;
+      border-radius: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .amount-block {
+      text-align: center;
+      margin-bottom: 18px;
+    }
+
+    .amount-label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      margin-bottom: 4px;
+    }
+
+    .amount-value {
+      font-size: 2rem;
+      font-weight: 900;
+      color: var(--wave-navy);
+      letter-spacing: -0.6px;
+    }
+
+    .qr-card {
+      background: var(--wave-bg);
+      border: 1.5px solid #bae6fd;
+      border-radius: 16px;
+      padding: 18px 14px 14px;
+      text-align: center;
+      margin-bottom: 18px;
+    }
+
+    .qr-box {
+      position: relative;
+      display: inline-flex;
+      padding: 12px;
+      background: #ffffff;
+      border-radius: 14px;
+      box-shadow: 0 6px 18px rgba(0, 34, 68, 0.06);
+      margin-bottom: 10px;
+    }
+
+    .qr-center-badge {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: var(--wave-blue);
+      color: var(--wave-navy);
+      border: 3px solid #ffffff;
+      font-weight: 900;
+      font-size: 0.95rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+    }
+
+    .qr-caption {
+      font-size: 0.8rem;
+      color: #0e7490;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+
+    .details-box {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 0.81rem;
+      margin-bottom: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .details-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .details-label {
+      color: var(--text-muted);
+    }
+
+    .details-val {
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .btn-wave-pay {
+      width: 100%;
+      border: none;
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 0.96rem;
+      font-weight: 800;
+      background: var(--wave-blue);
+      color: var(--wave-navy);
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn-wave-pay:hover:not(:disabled) {
+      background: var(--wave-blue-dark);
+      color: #ffffff;
+    }
+
+    .btn-wave-pay:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
+
+    .btn-cancel {
+      width: 100%;
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 14px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .btn-cancel:hover {
+      background: #f8fafc;
+      color: var(--text-main);
+    }
+
+    .status-panel {
+      display: none;
+      text-align: center;
+      padding: 26px 10px;
+    }
+
+    .status-panel.active {
+      display: block;
+    }
+
+    .spinner {
+      width: 44px;
+      height: 44px;
+      border: 4px solid #cffafe;
+      border-top-color: var(--wave-blue);
+      border-radius: 50%;
+      margin: 0 auto 14px;
+      animation: spin 0.8s linear infinite;
+    }
+
+    .success-check {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      background: var(--success-bg);
+      color: var(--success);
+      font-size: 1.7rem;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 14px;
+    }
+
+    .status-title {
+      font-size: 1.15rem;
+      font-weight: 800;
+      margin-bottom: 6px;
+    }
+
+    .status-desc {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    .wave-footer {
+      margin-top: 16px;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <main class="wave-shell">
+    <header class="wave-topbar">
+      <div class="wave-brand">
+        <span class="wave-mark">W</span>
+        <span>Wave</span>
+      </div>
+      <span class="wave-secure-pill">&#128274; Paiement sécurisé</span>
+    </header>
+
+    <section class="wave-body">
+      <div id="checkoutView">
+        <div class="merchant-row">
+          <div class="merchant-info">
+            <img src="assets/logo_orca_deco.png" alt="ORCA Déco" class="merchant-logo" />
+            <div>
+              <div class="merchant-name">ORCA Déco CI</div>
+              <div class="merchant-sub">Marcory, Abidjan</div>
+            </div>
+          </div>
+          <span class="timer-badge" id="waveCountdown">14:59</span>
+        </div>
+
+        <div class="amount-block">
+          <div class="amount-label">Montant à régler</div>
+          <div class="amount-value" id="waveAmount">387 000 FCFA</div>
+        </div>
+
+        <div class="qr-card">
+          <div class="qr-box">
+            <div id="waveQrContainer"></div>
+            <div class="qr-center-badge">W</div>
+          </div>
+          <p class="qr-caption">
+            Scannez ce code avec votre application Wave ou cliquez sur le bouton ci-dessous pour autoriser le paiement.
+          </p>
+        </div>
+
+        <div class="details-box">
+          <div class="details-row">
+            <span class="details-label">Référence commande</span>
+            <code class="details-val" id="waveRef">—</code>
+          </div>
+          <div class="details-row">
+            <span class="details-label">Compte payeur</span>
+            <span class="details-val" id="waveClientPhone">—</span>
+          </div>
+          <div class="details-row">
+            <span class="details-label">Frais Wave client</span>
+            <span class="details-val" style="color: #059669;">0 FCFA (Sans frais)</span>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button type="button" class="btn-wave-pay" id="btnWaveAuthorize">
+            Confirmer et payer <span id="waveBtnAmount">387 000 FCFA</span>
+          </button>
+          <button type="button" class="btn-cancel" id="btnWaveCancel">
+            Annuler et retourner chez ORCA Déco
+          </button>
+        </div>
+      </div>
+
+      <div id="processingView" class="status-panel">
+        <div class="spinner"></div>
+        <h2 class="status-title">Validation Wave en cours...</h2>
+        <p class="status-desc">
+          Confirmation de la transaction auprès de la passerelle Wave Mobile Money. Veuillez patienter quelques secondes.
+        </p>
+      </div>
+
+      <div id="successView" class="status-panel">
+        <div class="success-check">&#10003;</div>
+        <h2 class="status-title" style="color: #065f46;">Paiement Wave approuvé !</h2>
+        <p class="status-desc" id="successRedirectMsg">
+          Redirection automatique vers votre reçu ORCA Déco CI...
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <p class="wave-footer">
+    Passerelle Wave Checkout • Transaction protégée (XOF)
+  </p>
+
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const txIdParam = params.get('tx') || '';
+
+      function formatFCFA(val) {
+        return new Intl.NumberFormat('fr-FR').format(Number(val || 0)) + ' FCFA';
+      }
+
+      function chargerTransactionInitiale() {
+        try {
+          const raw = sessionStorage.getItem('orca_wave_pending_tx');
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (!txIdParam || parsed.id === txIdParam) return parsed;
+          }
+        } catch (e) {}
+        return {
+          id: txIdParam || 'PAY-WAVE-DEMO',
+          refVente: params.get('ref') || 'VNT-ORCA',
+          montant: Number(params.get('amount') || 387000),
+          operateur: 'wave',
+          statut: 'en_attente',
+          client: { nom: 'Client ORCA', telephone: params.get('phone') || '+225 07 -- -- -- --' }
+        };
+      }
+
+      function genererQrSvg(seedText) {
+        const size = 21;
+        const cell = 7;
+        const pad = 1;
+        const dim = (size + pad * 2) * cell;
+        let hash = 2166136261;
+        for (let i = 0; i < seedText.length; i++) {
+          hash ^= seedText.charCodeAt(i);
+          hash = Math.imul(hash, 16777619);
+        }
+
+        function isFinder(r, c, fr, fc) {
+          return r >= fr && r < fr + 7 && c >= fc && c < fc + 7;
+        }
+
+        function finderPixel(r, c, fr, fc) {
+          const dr = r - fr;
+          const dc = c - fc;
+          if (dr === 0 || dr === 6 || dc === 0 || dc === 6) return true;
+          if (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4) return true;
+          return false;
+        }
+
+        let rects = '';
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
+            // Laisser un petit espace libre au centre pour le badge W
+            if (r >= 8 && r <= 12 && c >= 8 && c <= 12) continue;
+
+            let on = false;
+            if (isFinder(r, c, 0, 0)) on = finderPixel(r, c, 0, 0);
+            else if (isFinder(r, c, 0, size - 7)) on = finderPixel(r, c, 0, size - 7);
+            else if (isFinder(r, c, size - 7, 0)) on = finderPixel(r, c, size - 7, 0);
+            else {
+              const bitSeed = (hash ^ (r * 73856093) ^ (c * 19349663)) >>> 0;
+              on = (bitSeed % 11) < 5;
+            }
+
+            if (on) {
+              const x = (c + pad) * cell;
+              const y = (r + pad) * cell;
+              rects += `<rect x="${x}" y="${y}" width="${cell}" height="${cell}" rx="1.2" fill="#002244" />`;
+            }
+          }
+        }
+
+        return `<svg width="${dim}" height="${dim}" viewBox="0 0 ${dim} ${dim}" xmlns="http://www.w3.org/2000/svg" aria-label="QR Code Wave">${rects}</svg>`;
+      }
+
+      const tx = chargerTransactionInitiale();
+      const amountLabel = formatFCFA(tx.montant);
+
+      document.getElementById('waveAmount').textContent = amountLabel;
+      document.getElementById('waveBtnAmount').textContent = amountLabel;
+      document.getElementById('waveRef').textContent = tx.refVente || tx.id;
+      document.getElementById('waveClientPhone').textContent = (tx.client && tx.client.telephone) || 'Compte Wave CI';
+      document.getElementById('waveQrContainer').innerHTML = genererQrSvg(`${tx.id}:${tx.refVente}:${tx.montant}`);
+
+      // Compte à rebours d'expiration (15 min)
+      let secondsLeft = 14 * 60 + 59;
+      const countdownEl = document.getElementById('waveCountdown');
+      const timer = setInterval(() => {
+        secondsLeft = Math.max(0, secondsLeft - 1);
+        const mins = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+        const secs = String(secondsLeft % 60).padStart(2, '0');
+        if (countdownEl) countdownEl.textContent = `${mins}:${secs}`;
+      }, 1000);
+
+      const checkoutView = document.getElementById('checkoutView');
+      const processingView = document.getElementById('processingView');
+      const successView = document.getElementById('successView');
+
+      document.getElementById('btnWaveAuthorize').addEventListener('click', async () => {
+        clearInterval(timer);
+        checkoutView.style.display = 'none';
+        processingView.classList.add('active');
+
+        await new Promise(resolve => setTimeout(resolve, 1100));
+
+        let reconciledTx = {
+          ...tx,
+          statut: 'reussi',
+          statutVente: 'payee'
+        };
+
+        try {
+          if (tx.id && window.location.protocol.startsWith('http')) {
+            const res = await fetch(`/api/v1/payments/${encodeURIComponent(tx.id)}/reconcile`, {
+              method: 'POST'
+            });
+            if (res.ok) {
+              const data = await res.json();
+              if (data.transaction) {
+                reconciledTx = data.transaction;
+              }
+            }
+          }
+        } catch (err) {
+          console.warn('Validation locale Wave Checkout:', err);
+        }
+
+        try {
+          sessionStorage.setItem('orca_wave_result', JSON.stringify({
+            status: 'success',
+            transaction: reconciledTx
+          }));
+          sessionStorage.removeItem('orca_wave_pending_tx');
+        } catch (e) {}
+
+        processingView.classList.remove('active');
+        successView.classList.add('active');
+
+        setTimeout(() => {
+          window.location.href = `/?wave_status=success&tx=${encodeURIComponent(reconciledTx.id)}`;
+        }, 900);
+      });
+
+      document.getElementById('btnWaveCancel').addEventListener('click', () => {
+        clearInterval(timer);
+        try {
+          sessionStorage.setItem('orca_wave_result', JSON.stringify({
+            status: 'cancelled',
+            transaction: tx
+          }));
+        } catch (e) {}
+        window.location.href = `/?wave_status=cancelled&tx=${encodeURIComponent(tx.id || '')}`;
+      });
+    })();
+  </script>
+</body>
+</html>

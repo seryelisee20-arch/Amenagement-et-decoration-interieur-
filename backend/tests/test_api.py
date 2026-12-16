@@ -363,6 +363,14 @@ class OrcaBackendApiTests(unittest.TestCase):
         self.assertEqual(r_status, 200)
         self.assertEqual(r_data["transaction"]["statut"], "reussi")
 
+        # Vérifier la page Wave Checkout intégrée sans fuite de numéro personnel
+        with urllib.request.urlopen(f"{self.base_url}/wave-checkout.html") as resp:
+            self.assertEqual(resp.status, 200)
+            wave_html = resp.read().decode("utf-8")
+            self.assertIn("Wave Checkout", wave_html)
+            self.assertNotIn("05 74 13 88 72", wave_html)
+            self.assertNotIn("0574138872", wave_html)
+
 
 if __name__ == "__main__":
     unittest.main()

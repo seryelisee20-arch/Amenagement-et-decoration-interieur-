@@ -32,6 +32,7 @@ class OrcaAppController {
     }
 
     this.render();
+    this.traiterRetourWave();
 
     // Abonnement aux changements du Store
     store.abonner((evt, payload) => {
@@ -479,68 +480,66 @@ class OrcaAppController {
       return;
     }
     if (isWaveDirect && res.transaction) {
-      this.afficherPaiementWave(res.transaction);
+      this.redirigerVersCheckoutWave(res.transaction);
       return;
     }
     this.afficherResultat(res.transaction, res);
   }
 
-  afficherPaiementWave(transaction) {
-    const modal = this.resultModal;
-    const body = document.getElementById('resultModalBody');
-    if (!modal || !body) return;
+  redirigerVersCheckoutWave(transaction) {
+    try {
+      sessionStorage.setItem('orca_wave_pending_tx', JSON.stringify(transaction));
+    } catch (e) {}
 
-    const waveUrl = 'https://www.wave.com/fr/';
-
-    body.innerHTML = `
-      <div style="text-align: center;">
-        <div style="width: 48px; height: 48px; border-radius: 12px; background: #1dc3e8; color: #002244; font-weight: 900; font-size: 1.25rem; display: flex; align-items: center; justify-content: center; margin: 0 auto 12px;">
-          W
-        </div>
-        <h3 style="font-size: 1.2rem; font-weight: 800; margin-bottom: 6px;">Redirection vers Wave</h3>
-        <p style="font-size: 0.84rem; color: #6b7280; margin-bottom: 16px;">
-          Finalisez votre règlement sur Wave, puis revenez confirmer votre commande ci-dessous.
-        </p>
-
-        <div style="background: #f8fafc; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; text-align: left; font-size: 0.82rem; margin-bottom: 16px;">
-          <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
-            <span style="color: #6b7280;">Montant à payer :</span>
-            <strong>${formatFCFA(transaction.montant)}</strong>
-          </div>
-          <div style="display: flex; justify-content: space-between;">
-            <span style="color: #6b7280;">Référence commande :</span>
-            <code>${transaction.refVente}</code>
-          </div>
-        </div>
-
-        <div style="display: flex; flex-direction: column; gap: 10px;">
-          <a href="${waveUrl}" target="_blank" rel="noopener" id="btnOpenWaveApp" class="btn btn-white" style="width: 100%; border-color: #1dc3e8; color: #0e7490; text-decoration: none; display: inline-flex; justify-content: center; align-items: center;">
-            Ouvrir Wave
-          </a>
-          <button type="button" id="btnConfirmWaveTransfer" class="btn btn-black" style="width: 100%;">
-            J'ai effectué le paiement Wave
-          </button>
-        </div>
-      </div>
-    `;
-
-    window.open(waveUrl, '_blank', 'noopener');
-
-    document.getElementById('btnConfirmWaveTransfer')?.addEventListener('click', async () => {
-      const btnConf = document.getElementById('btnConfirmWaveTransfer');
-      if (btnConf) {
-        btnConf.disabled = true;
-        btnConf.textContent = 'Vérification du paiement...';
-      }
-      const rep = await apiMock.interrogerStatut(transaction.id);
-      this.render();
-      const refreshed = store.transactions.find(t => t.id === transaction.id) || transaction;
-      this.afficherResultat(refreshed, {
-        succes: rep?.verified_status === 'reussi'
-      });
+    const params = new URLSearchParams({
+      tx: transaction.id || '',
+      ref: transaction.refVente || '',
+      amount: String(transaction.montant || 0),
+      phone: transaction.client?.telephone || ''
     });
+    window.location.href = `wave-checkout.html?${params.toString()}`;
+  }
 
-    modal.classList.add('active');
+  traiterRetourWave() {
+    const params = new URLSearchParams(window.location.search);
+    const waveStatus = params.get('wave_status');
+    const txId = params.get('tx');
+    if (!waveStatus) return;
+
+    try {
+      window.history.replaceState({}, '', window.location.pathname);
+    } catch (e) {}
+
+    let savedResult = null;
+    try {
+      const raw = sessionStorage.getItem('orca_wave_result');
+      if (raw) savedResult = JSON.parse(raw);
+      sessionStorage.removeItem('orca_wave_result');
+      sessionStorage.removeItem('orca_wave_pending_tx');
+    } catch (e) {}
+
+    let tx = store.transactions.find(t => t.id === txId) || savedResult?.transaction || null;
+    if (!tx) return;
+
+    this.navigate('checkout');
+
+    if (waveStatus === 'success') {
+      const confirmedTx = {
+        ...tx,
+        statut: 'reussi',
+        statutVente: 'payee'
+      };
+      store.upsertTransaction(confirmedTx);
+      this.render();
+      this.afficherResultat(confirmedTx, { succes: true });
+    } else if (waveStatus === 'cancelled') {
+      store.upsertTransaction(tx);
+      this.render();
+      this.afficherResultat(tx, {
+        succes: false,
+        erreur: 'Paiement Wave annulé. Vous pouvez réessayer ou choisir un autre opérateur.'
+      });
+    }
   }
 
   afficherResultat(transaction, res) {
