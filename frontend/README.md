@@ -18,12 +18,12 @@ Interface web réalisée pour la gestion et le suivi des paiements Mobile Money 
 - `js/api-mock.js` : appels vers `/api/v1/*`
 - `js/app.js` : logique d'interface, validation de saisie et rendu des vues
 
-## Lancement
+## Accès en local
 
-Le front-end est servi directement par le back-end Python depuis la racine du projet :
+Lancez le serveur depuis la racine du projet :
 
 ```powershell
 python backend/app.py
 ```
 
-Accès dans le navigateur : `http://127.0.0.1:5173`
+Ouvrir l'application dans le navigateur : [http://127.0.0.1:5173](http://127.0.0.1:5173)

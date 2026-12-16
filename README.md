@@ -47,15 +47,15 @@ Amenagement-et-decoration-interieur-/
 └── README.md
 ```
 
-## Lancer le projet en local
+## Accès en local
 
-Depuis la racine du dépôt :
+Lancez le serveur depuis la racine du dépôt :
 
 ```powershell
 python backend/app.py
 ```
 
-Puis ouvrir `http://127.0.0.1:5173` dans un navigateur.
+Ouvrir le projet dans le navigateur : [http://127.0.0.1:5173](http://127.0.0.1:5173)
 
 Pour exécuter la suite de tests :
 
