@@ -15,6 +15,8 @@ import json
 import random
 import re
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any, Optional
 
@@ -26,6 +28,9 @@ from .config import (
     OPERATEURS_VALIDES,
     PROVIDER_CREDENTIALS,
     WAVE_BENEFICIARY_PHONE,
+    WAVE_ERROR_URL,
+    WAVE_PAYMENT_URL,
+    WAVE_SUCCESS_URL,
 )
 from .db import (
     get_connection,
@@ -501,11 +506,90 @@ def initiate_payment(body: dict[str, Any], db_path: Optional[Path] = None) -> di
             ref_vente=ref_vente,
         )
 
-    # 3) Résolution selon le scénario prestataire actif
+    # 3) Si une vraie clé Wave Business API ou un lien marchand Wave est configuré, créer la session officielle Wave
+    wave_launch_url = _try_create_wave_checkout_session(
+        paiement_id=paiement_id,
+        ref_vente=ref_vente,
+        montant=montant,
+        db_path=db_path,
+    ) if operateur == "wave" and scenario in ("succes", "timeout_attente") else None
+
     res = _resolve_gateway_scenario(paiement_id, ref_vente, ref_externe, operateur, montant, scenario, provider_url, db_path)
     if operateur == "wave":
-        res["beneficiaire"] = WAVE_BENEFICIARY_PHONE
+        res["waveLaunchUrl"] = wave_launch_url
     return res
+
+
+def _try_create_wave_checkout_session(
+    paiement_id: str,
+    ref_vente: str,
+    montant: int,
+    db_path: Optional[Path] = None,
+) -> Optional[str]:
+    """
+    Crée une session officielle Wave Checkout (POST /v1/checkout/sessions) si une vraie clé
+    Wave Business est configurée, ou retourne WAVE_PAYMENT_URL s'il est défini.
+    """
+    if WAVE_PAYMENT_URL:
+        sep = "&" if "?" in WAVE_PAYMENT_URL else "?"
+        return f"{WAVE_PAYMENT_URL}{sep}amount={montant}&reference={ref_vente}"
+
+    api_key = PROVIDER_CREDENTIALS["wave"]["api_key"]
+    if not api_key or api_key == "wave_ci_sandbox_key_server_only":
+        return None
+
+    url = "https://api.wave.com/v1/checkout/sessions"
+    payload = {
+        "amount": str(montant),
+        "currency": "XOF",
+        "error_url": WAVE_ERROR_URL,
+        "success_url": WAVE_SUCCESS_URL,
+        "client_reference": ref_vente,
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        launch_url = data.get("wave_launch_url") or data.get("checkout_url")
+        wave_session_id = data.get("id")
+        if wave_session_id:
+            with get_connection(db_path) as conn:
+                conn.execute(
+                    "UPDATE paiements SET ref_externe = ? WHERE id = ?",
+                    (wave_session_id, paiement_id),
+                )
+                _record_api_log(
+                    conn,
+                    "POST",
+                    url,
+                    {"client_reference": ref_vente, "amount": str(montant)},
+                    {"id": wave_session_id, "wave_launch_url": launch_url},
+                    resp.status,
+                    paiement_id=paiement_id,
+                    ref_vente=ref_vente,
+                )
+        return launch_url
+    except Exception as exc:
+        with get_connection(db_path) as conn:
+            _record_api_log(
+                conn,
+                "POST",
+                url,
+                {"client_reference": ref_vente, "amount": str(montant)},
+                {"error": str(exc)},
+                502,
+                paiement_id=paiement_id,
+                ref_vente=ref_vente,
+            )
+        return None
 
 
 def _resolve_gateway_scenario(

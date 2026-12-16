@@ -4,7 +4,7 @@
 
 import { store } from './store.js';
 import { apiMock, SCENARIOS_SIMULATION } from './api-mock.js';
-import { PAYS_MOBILE_MONEY, WAVE_BENEFICIARY_PHONE } from './data.js';
+import { PAYS_MOBILE_MONEY } from './data.js';
 
 export const formatFCFA = (valeur) => {
   return new Intl.NumberFormat('fr-FR').format(valeur) + ' FCFA';
@@ -474,44 +474,37 @@ class OrcaAppController {
     }
 
     this.render();
+    if (isWaveDirect && res.waveLaunchUrl) {
+      window.location.href = res.waveLaunchUrl;
+      return;
+    }
     if (isWaveDirect && res.transaction) {
-      this.afficherPaiementWave(res.transaction, res.beneficiaire || WAVE_BENEFICIARY_PHONE);
+      this.afficherPaiementWave(res.transaction);
       return;
     }
     this.afficherResultat(res.transaction, res);
   }
 
-  afficherPaiementWave(transaction, beneficiaire) {
+  afficherPaiementWave(transaction) {
     const modal = this.resultModal;
     const body = document.getElementById('resultModalBody');
     if (!modal || !body) return;
 
-    const numeroBrut = beneficiaire.replace('+225', '').replace(/\s+/g, '');
+    const waveUrl = 'https://www.wave.com/fr/';
 
     body.innerHTML = `
       <div style="text-align: center;">
         <div style="width: 48px; height: 48px; border-radius: 12px; background: #1dc3e8; color: #002244; font-weight: 900; font-size: 1.25rem; display: flex; align-items: center; justify-content: center; margin: 0 auto 12px;">
           W
         </div>
-        <h3 style="font-size: 1.2rem; font-weight: 800; margin-bottom: 4px;">Paiement Wave</h3>
+        <h3 style="font-size: 1.2rem; font-weight: 800; margin-bottom: 6px;">Redirection vers Wave</h3>
         <p style="font-size: 0.84rem; color: #6b7280; margin-bottom: 16px;">
-          Effectuez le transfert Wave vers le numéro ORCA Déco ci-dessous :
+          Finalisez votre règlement sur Wave, puis revenez confirmer votre commande ci-dessous.
         </p>
-
-        <div style="background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 10px; padding: 14px; margin-bottom: 16px;">
-          <div style="font-size: 0.75rem; color: #0f766e; font-weight: 600; margin-bottom: 4px;">Numéro Wave destinataire</div>
-          <div style="font-size: 1.35rem; font-weight: 900; color: #0f172a; letter-spacing: 0.5px; margin-bottom: 8px;">
-            ${beneficiaire}
-          </div>
-          <button type="button" id="btnCopyWaveNumber" class="btn btn-white" style="padding: 6px 12px; font-size: 0.78rem;">
-            Copier le numéro (${numeroBrut})
-          </button>
-          <div id="waveCopyStatus" style="font-size: 0.74rem; color: #059669; margin-top: 6px; min-height: 16px;"></div>
-        </div>
 
         <div style="background: #f8fafc; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; text-align: left; font-size: 0.82rem; margin-bottom: 16px;">
           <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
-            <span style="color: #6b7280;">Montant à envoyer :</span>
+            <span style="color: #6b7280;">Montant à payer :</span>
             <strong>${formatFCFA(transaction.montant)}</strong>
           </div>
           <div style="display: flex; justify-content: space-between;">
@@ -521,9 +514,9 @@ class OrcaAppController {
         </div>
 
         <div style="display: flex; flex-direction: column; gap: 10px;">
-          <button type="button" id="btnOpenWaveApp" class="btn btn-white" style="width: 100%; border-color: #1dc3e8; color: #0e7490;">
-            Ouvrir Wave pour envoyer sur le ${numeroBrut}
-          </button>
+          <a href="${waveUrl}" target="_blank" rel="noopener" id="btnOpenWaveApp" class="btn btn-white" style="width: 100%; border-color: #1dc3e8; color: #0e7490; text-decoration: none; display: inline-flex; justify-content: center; align-items: center;">
+            Ouvrir Wave
+          </a>
           <button type="button" id="btnConfirmWaveTransfer" class="btn btn-black" style="width: 100%;">
             J'ai effectué le paiement Wave
           </button>
@@ -531,22 +524,7 @@ class OrcaAppController {
       </div>
     `;
 
-    const copierNumero = async () => {
-      try {
-        await navigator.clipboard.writeText(numeroBrut);
-        const st = document.getElementById('waveCopyStatus');
-        if (st) st.textContent = `Numéro ${numeroBrut} copié dans le presse-papiers.`;
-      } catch (e) {
-        const st = document.getElementById('waveCopyStatus');
-        if (st) st.textContent = `Numéro à composer : ${numeroBrut}`;
-      }
-    };
-
-    document.getElementById('btnCopyWaveNumber')?.addEventListener('click', copierNumero);
-    document.getElementById('btnOpenWaveApp')?.addEventListener('click', async () => {
-      await copierNumero();
-      window.open('https://www.wave.com/fr/', '_blank', 'noopener');
-    });
+    window.open(waveUrl, '_blank', 'noopener');
 
     document.getElementById('btnConfirmWaveTransfer')?.addEventListener('click', async () => {
       const btnConf = document.getElementById('btnConfirmWaveTransfer');
@@ -558,8 +536,7 @@ class OrcaAppController {
       this.render();
       const refreshed = store.transactions.find(t => t.id === transaction.id) || transaction;
       this.afficherResultat(refreshed, {
-        succes: rep?.verified_status === 'reussi',
-        beneficiaire
+        succes: rep?.verified_status === 'reussi'
       });
     });
 
@@ -593,12 +570,6 @@ class OrcaAppController {
               <span style="color: #6b7280;">Réf. externe opérateur :</span>
               <code>${transaction.refExterne}</code>
             </div>
-            ${transaction.operateur === 'wave' ? `
-              <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
-                <span style="color: #6b7280;">Compte Wave crédité :</span>
-                <strong>${res.beneficiaire || WAVE_BENEFICIARY_PHONE}</strong>
-              </div>
-            ` : ''}
             <div style="display: flex; justify-content: space-between;">
               <span style="color: #6b7280;">Livraison & montage :</span>
               <span style="color: #059669; font-weight: 600;">Offerts (ORCA Marcory)</span>

@@ -4,7 +4,6 @@
  */
 
 import { store } from './store.js';
-import { WAVE_BENEFICIARY_PHONE } from './data.js';
 
 const API_BASE = window.location.protocol.startsWith('http') ? '/api/v1' : '';
 
@@ -118,7 +117,7 @@ class ApiMobileMoneyClient {
         erreur: data.erreur || data.message,
         code: data.code || res.status,
         reponse: data.reponse,
-        beneficiaire: data.beneficiaire || (operateur === 'wave' ? WAVE_BENEFICIARY_PHONE : null),
+        waveLaunchUrl: data.waveLaunchUrl || null,
         transaction: data.transaction
       };
     }
@@ -128,7 +127,7 @@ class ApiMobileMoneyClient {
     const res = await this.initierPaiementLocal(transaction, scenario);
     return {
       ...res,
-      beneficiaire: operateur === 'wave' ? WAVE_BENEFICIARY_PHONE : null,
+      waveLaunchUrl: null,
       transaction
     };
   }

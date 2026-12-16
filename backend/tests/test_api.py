@@ -328,26 +328,36 @@ class OrcaBackendApiTests(unittest.TestCase):
             v_server.shutdown()
             v_server.server_close()
 
-    def test_12_wave_beneficiary_number(self):
+    def test_12_wave_checkout_link_and_no_phone_leak(self):
         op_status, op_data = self._request("GET", "/api/v1/operators")
         self.assertEqual(op_status, 200)
         wave_meta = next(o for o in op_data["operators"] if o["id"] == "wave")
-        self.assertEqual(wave_meta["beneficiaryPhone"], "+225 05 74 13 88 72")
+        self.assertNotIn("beneficiaryPhone", wave_meta)
 
-        p_status, p_data = self._request(
-            "POST",
-            "/api/v1/payments/initiate",
-            {
-                "canal": "en_ligne",
-                "operateur": "wave",
-                "montant": 387000,
-                "client": {"nom": "Client ORCA", "telephone": "+225 07 48 92 11 22"},
-                "scenario": "timeout_attente",
-            },
-        )
-        self.assertEqual(p_status, 202)
-        self.assertEqual(p_data["beneficiaire"], "+225 05 74 13 88 72")
-        tx_id = p_data["transaction"]["id"]
+        from backend import gateway
+        ancien_url = gateway.WAVE_PAYMENT_URL
+        gateway.WAVE_PAYMENT_URL = "https://pay.wave.com/m/orca-deco-test"
+        try:
+            p_status, p_data = self._request(
+                "POST",
+                "/api/v1/payments/initiate",
+                {
+                    "canal": "en_ligne",
+                    "operateur": "wave",
+                    "montant": 387000,
+                    "client": {"nom": "Client ORCA", "telephone": "+225 07 48 92 11 22"},
+                    "scenario": "timeout_attente",
+                },
+            )
+            self.assertEqual(p_status, 202)
+            launch_url = p_data.get("waveLaunchUrl", "")
+            self.assertTrue(launch_url.startswith("https://pay.wave.com/m/orca-deco-test"))
+            self.assertIn("amount=387000", launch_url)
+            self.assertIn("reference=", launch_url)
+            self.assertNotIn("beneficiaire", p_data)
+            tx_id = p_data["transaction"]["id"]
+        finally:
+            gateway.WAVE_PAYMENT_URL = ancien_url
 
         r_status, r_data = self._request("POST", f"/api/v1/payments/{tx_id}/reconcile")
         self.assertEqual(r_status, 200)

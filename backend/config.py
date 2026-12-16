@@ -20,8 +20,15 @@ DB_PATH = Path(os.environ.get("ORCA_DB_PATH", _DEFAULT_DB))
 SERVER_HOST = os.environ.get("ORCA_HOST", "127.0.0.1")
 SERVER_PORT = int(os.environ.get("ORCA_PORT", "5173"))
 
-# Numéro marchand / bénéficiaire Wave pour les règlements Wave CI
+# Compte Wave marchand / lien de paiement (strictement côté serveur)
 WAVE_BENEFICIARY_PHONE = os.environ.get("WAVE_BENEFICIARY_PHONE", "+225 05 74 13 88 72")
+WAVE_PAYMENT_URL = os.environ.get("WAVE_PAYMENT_URL", "").strip()
+WAVE_SUCCESS_URL = os.environ.get(
+    "WAVE_SUCCESS_URL", "https://amenagement-et-decoration-interieur.vercel.app/?wave=success"
+)
+WAVE_ERROR_URL = os.environ.get(
+    "WAVE_ERROR_URL", "https://amenagement-et-decoration-interieur.vercel.app/?wave=error"
+)
 
 # Clés API et secrets techniques (côté serveur uniquement, environnement sandbox par défaut)
 PROVIDER_CREDENTIALS = {
@@ -170,7 +177,6 @@ OPERATEURS_META = [
         "codeUssd": "N/A (App ou QR)",
         "delaiEstime": "3 à 6 secondes",
         "frais": "1%",
-        "beneficiaryPhone": WAVE_BENEFICIARY_PHONE,
         "actif": True,
     },
     {
