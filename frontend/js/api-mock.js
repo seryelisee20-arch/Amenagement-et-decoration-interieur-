@@ -117,7 +117,9 @@ class ApiMobileMoneyClient {
         erreur: data.erreur || data.message,
         code: data.code || res.status,
         reponse: data.reponse,
+        launchUrl: data.launchUrl || data.waveLaunchUrl || null,
         waveLaunchUrl: data.waveLaunchUrl || null,
+        providerGateway: data.providerGateway || 'sandbox',
         transaction: data.transaction
       };
     }
@@ -127,7 +129,9 @@ class ApiMobileMoneyClient {
     const res = await this.initierPaiementLocal(transaction, scenario);
     return {
       ...res,
+      launchUrl: null,
       waveLaunchUrl: null,
+      providerGateway: 'offline',
       transaction
     };
   }

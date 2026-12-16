@@ -371,6 +371,102 @@ class OrcaBackendApiTests(unittest.TestCase):
             self.assertNotIn("05 74 13 88 72", wave_html)
             self.assertNotIn("0574138872", wave_html)
 
+    def test_13_fineopay_checkout_and_secure_callback(self):
+        h_status, h_data = self._request("GET", "/api/v1/health")
+        self.assertEqual(h_status, 200)
+        self.assertIn("fineopayConfigured", h_data)
+        self.assertFalse(h_data["fineopayConfigured"])
+
+        from backend import gateway
+        old_bcode = gateway.FINEOPAY_BUSINESS_CODE
+        old_key = gateway.FINEOPAY_API_KEY
+        old_urlopen = gateway.urllib.request.urlopen
+
+        class FakeResp:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def read(self):
+                return json.dumps({
+                    "success": True,
+                    "data": {
+                        "checkoutLink": "https://app.fineopay.com/checkout/orca-test-999",
+                        "reference": "FNP-REF-999",
+                    },
+                }).encode("utf-8")
+
+        gateway.FINEOPAY_BUSINESS_CODE = "BIZ-ORCA-TEST"
+        gateway.FINEOPAY_API_KEY = "fp_test_key_64chars"
+
+        def mock_urlopen(req, *args, **kwargs):
+            target_url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "fineopay.com" in target_url:
+                return FakeResp()
+            return old_urlopen(req, *args, **kwargs)
+
+        gateway.urllib.request.urlopen = mock_urlopen
+        try:
+            p_status, p_data = self._request(
+                "POST",
+                "/api/v1/payments/initiate",
+                {
+                    "canal": "en_ligne",
+                    "operateur": "wave",
+                    "montant": 387000,
+                    "client": {"nom": "Client ORCA", "telephone": "+225 07 48 92 11 22"},
+                    "articles": [{"id": "ORC-SAL-01", "nom": "Canapé", "qte": 1, "prix": 387000}],
+                    "scenario": "succes",
+                },
+            )
+            self.assertEqual(p_status, 202)
+            self.assertEqual(p_data.get("providerGateway"), "fineopay")
+            self.assertEqual(p_data.get("launchUrl"), "https://app.fineopay.com/checkout/orca-test-999")
+            # Doit rester EN ATTENTE jusqu'au callback serveur FineoPay
+            self.assertEqual(p_data["transaction"]["statut"], "en_attente")
+            self.assertEqual(p_data["transaction"]["statutVente"], "en_attente")
+            tx_id = p_data["transaction"]["id"]
+
+            # Callback sans businessCode valide rejeté (401)
+            bad_status, _ = self._request(
+                "POST",
+                "/api/v1/webhooks/fineopay",
+                {"syncRef": tx_id, "status": "PAID"},
+                headers={"businessCode": "MAUVAIS-CODE"},
+            )
+            self.assertEqual(bad_status, 401)
+
+            # Callback authentifié FineoPay valide la transaction
+            cb_status, cb_data = self._request(
+                "POST",
+                "/api/v1/webhooks/fineopay",
+                {"syncRef": tx_id, "status": "PAID"},
+                headers={"businessCode": "BIZ-ORCA-TEST"},
+            )
+            self.assertEqual(cb_status, 200)
+            self.assertTrue(cb_data["acknowledged"])
+            self.assertFalse(cb_data["already_processed"])
+            self.assertEqual(cb_data["transaction"]["statut"], "reussi")
+            self.assertEqual(cb_data["transaction"]["statutVente"], "payee")
+
+            # Doublon de callback idempotent
+            dup_status, dup_data = self._request(
+                "POST",
+                "/api/v1/webhooks/fineopay",
+                {"syncRef": tx_id, "status": "PAID"},
+                headers={"businessCode": "BIZ-ORCA-TEST"},
+            )
+            self.assertEqual(dup_status, 200)
+            self.assertTrue(dup_data["already_processed"])
+        finally:
+            gateway.FINEOPAY_BUSINESS_CODE = old_bcode
+            gateway.FINEOPAY_API_KEY = old_key
+            gateway.urllib.request.urlopen = old_urlopen
+
 
 if __name__ == "__main__":
     unittest.main()

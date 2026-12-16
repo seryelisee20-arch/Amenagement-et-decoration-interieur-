@@ -23,6 +23,8 @@ if __package__ is None or __package__ == "":
 
 from backend.config import (
     DB_PATH,
+    FINEOPAY_API_KEY,
+    FINEOPAY_BUSINESS_CODE,
     FRONTEND_DIR,
     OPERATEURS_META,
     SERVER_HOST,
@@ -41,6 +43,7 @@ from backend.db import (
 from backend.gateway import (
     SCENARIOS_VALIDES,
     PaymentValidationError,
+    handle_fineopay_callback,
     handle_webhook,
     initiate_payment,
     reconcile_payment,
@@ -148,6 +151,7 @@ class OrcaRequestHandler(BaseHTTPRequestHandler):
                         "status": "ok",
                         "service": "orca-deco-ci-backend",
                         "database": "sqlite",
+                        "fineopayConfigured": bool(FINEOPAY_BUSINESS_CODE and FINEOPAY_API_KEY),
                         "operateurs": [op["id"] for op in OPERATEURS_META],
                     },
                 )
@@ -239,6 +243,13 @@ class OrcaRequestHandler(BaseHTTPRequestHandler):
                 raw = self._read_raw_body()
                 signature = self.headers.get("X-Orca-Signature", "")
                 result = handle_webhook(raw, signature, db_path=db_path)
+                self._send_json(200, result)
+                return
+
+            if path == "/api/v1/webhooks/fineopay":
+                raw = self._read_raw_body()
+                headers_dict = {k: v for k, v in self.headers.items()}
+                result = handle_fineopay_callback(raw, headers_dict, db_path=db_path)
                 self._send_json(200, result)
                 return
 

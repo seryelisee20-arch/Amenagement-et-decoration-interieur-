@@ -475,8 +475,9 @@ class OrcaAppController {
     }
 
     this.render();
-    if (isWaveDirect && res.waveLaunchUrl) {
-      window.location.href = res.waveLaunchUrl;
+    const hostedUrl = res.launchUrl || res.waveLaunchUrl;
+    if (hostedUrl) {
+      window.location.href = hostedUrl;
       return;
     }
     if (isWaveDirect && res.transaction) {
@@ -503,8 +504,9 @@ class OrcaAppController {
   traiterRetourWave() {
     const params = new URLSearchParams(window.location.search);
     const waveStatus = params.get('wave_status');
+    const fineopayReturn = params.get('fineopay_return');
     const txId = params.get('tx');
-    if (!waveStatus) return;
+    if (!waveStatus && !fineopayReturn) return;
 
     try {
       window.history.replaceState({}, '', window.location.pathname);
@@ -518,28 +520,34 @@ class OrcaAppController {
       sessionStorage.removeItem('orca_wave_pending_tx');
     } catch (e) {}
 
-    let tx = store.transactions.find(t => t.id === txId) || savedResult?.transaction || null;
+    const tx = store.transactions.find(t => t.id === txId) || savedResult?.transaction || null;
     if (!tx) return;
 
     this.navigate('checkout');
 
-    if (waveStatus === 'success') {
-      const confirmedTx = {
-        ...tx,
-        statut: 'reussi',
-        statutVente: 'payee'
-      };
-      store.upsertTransaction(confirmedTx);
+    // Sécurité : on se fie uniquement au statut réel vérifié côté back-end (jamais à l'URL navigateur)
+    if (tx.statut === 'reussi') {
       this.render();
-      this.afficherResultat(confirmedTx, { succes: true });
-    } else if (waveStatus === 'cancelled') {
-      store.upsertTransaction(tx);
+      this.afficherResultat(tx, { succes: true });
+      return;
+    }
+
+    if (waveStatus === 'cancelled' || tx.statut === 'annule' || tx.statut === 'echoue') {
       this.render();
       this.afficherResultat(tx, {
         succes: false,
-        erreur: 'Paiement Wave annulé. Vous pouvez réessayer ou choisir un autre opérateur.'
+        erreur: 'Paiement annulé ou non finalisé. Vous pouvez réessayer ou choisir un autre opérateur.'
       });
+      return;
     }
+
+    // Statut conservé EN ATTENTE tant que le webhook FineoPay ou le caissier ORCA n'a pas validé
+    this.render();
+    this.afficherResultat(tx, {
+      succes: false,
+      attente: true,
+      erreur: "Demande enregistrée EN ATTENTE : la vente ne passe à PAYÉE qu'après confirmation serveur (webhook FineoPay) ou vérification dans l'onglet Transactions."
+    });
   }
 
   afficherResultat(transaction, res) {

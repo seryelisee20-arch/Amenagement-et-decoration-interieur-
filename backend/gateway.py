@@ -22,6 +22,12 @@ from typing import Any, Optional
 
 from .config import (
     CANAUX_VALIDES,
+    FINEOPAY_API_KEY,
+    FINEOPAY_BASE_URL,
+    FINEOPAY_BUSINESS_CODE,
+    FINEOPAY_CALLBACK_URL,
+    FINEOPAY_CHECKOUT_PATH,
+    FINEOPAY_RETURN_URL,
     FORBIDDEN_SECRET_FIELDS,
     INTERNAL_WEBHOOK_SECRET,
     MOBILE_MONEY_COUNTRIES,
@@ -506,18 +512,121 @@ def initiate_payment(body: dict[str, Any], db_path: Optional[Path] = None) -> di
             ref_vente=ref_vente,
         )
 
-    # 3) Si une vraie clé Wave Business API ou un lien marchand Wave est configuré, créer la session officielle Wave
-    wave_launch_url = _try_create_wave_checkout_session(
-        paiement_id=paiement_id,
-        ref_vente=ref_vente,
-        montant=montant,
-        db_path=db_path,
-    ) if operateur == "wave" and scenario in ("succes", "timeout_attente") else None
+    # 3) Si FineoPay (businessCode + apiKey) ou Wave Business API est configuré, créer la session hébergée officielle
+    fineopay_launch_url = None
+    wave_launch_url = None
+    if scenario in ("succes", "timeout_attente"):
+        fineopay_launch_url = _try_create_fineopay_checkout(
+            paiement_id=paiement_id,
+            ref_vente=ref_vente,
+            montant=montant,
+            operateur=operateur,
+            db_path=db_path,
+        )
+        if not fineopay_launch_url and operateur == "wave":
+            wave_launch_url = _try_create_wave_checkout_session(
+                paiement_id=paiement_id,
+                ref_vente=ref_vente,
+                montant=montant,
+                db_path=db_path,
+            )
 
-    res = _resolve_gateway_scenario(paiement_id, ref_vente, ref_externe, operateur, montant, scenario, provider_url, db_path)
+    launch_url = fineopay_launch_url or wave_launch_url
+    # Dès qu'une passerelle externe hébergée prend le relais, la transaction reste EN ATTENTE
+    # jusqu'au callback serveur certifié (jamais marquée payée avant confirmation réelle).
+    effective_scenario = "timeout_attente" if launch_url else scenario
+
+    res = _resolve_gateway_scenario(paiement_id, ref_vente, ref_externe, operateur, montant, effective_scenario, provider_url, db_path)
+    if launch_url:
+        res["launchUrl"] = launch_url
+        res["providerGateway"] = "fineopay" if fineopay_launch_url else "wave_direct"
+    else:
+        res["providerGateway"] = "sandbox"
     if operateur == "wave":
-        res["waveLaunchUrl"] = wave_launch_url
+        res["waveLaunchUrl"] = launch_url
     return res
+
+
+def _try_create_fineopay_checkout(
+    paiement_id: str,
+    ref_vente: str,
+    montant: int,
+    operateur: str,
+    db_path: Optional[Path] = None,
+) -> Optional[str]:
+    """
+    Crée un lien de paiement officiel FineoPay (POST /api/v1/business/dev/checkout-link)
+    si FINEOPAY_BUSINESS_CODE et FINEOPAY_API_KEY sont configurés côté serveur.
+    """
+    if not FINEOPAY_BUSINESS_CODE or not FINEOPAY_API_KEY:
+        return None
+
+    path = FINEOPAY_CHECKOUT_PATH if FINEOPAY_CHECKOUT_PATH.startswith("/") else f"/{FINEOPAY_CHECKOUT_PATH}"
+    url = f"{FINEOPAY_BASE_URL}{path}"
+    sep = "&" if "?" in FINEOPAY_RETURN_URL else "?"
+    payload = {
+        "title": f"ORCA Déco CI - {ref_vente}",
+        "amount": int(montant),
+        "currency": "XOF",
+        "description": f"Commande {ref_vente} ({operateur.upper()}) - ORCA Déco CI",
+        "syncRef": paiement_id,
+        "callbackUrl": FINEOPAY_CALLBACK_URL,
+        "returnUrl": f"{FINEOPAY_RETURN_URL}{sep}tx={paiement_id}",
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "businessCode": FINEOPAY_BUSINESS_CODE,
+            "apiKey": FINEOPAY_API_KEY,
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        nested = data.get("data") if isinstance(data.get("data"), dict) else {}
+        launch_url = (
+            data.get("checkoutLink")
+            or nested.get("checkoutLink")
+            or data.get("checkout_url")
+            or nested.get("checkout_url")
+            or data.get("url")
+            or nested.get("url")
+        )
+        ext_ref = nested.get("reference") or data.get("reference") or nested.get("id") or data.get("id")
+        if ext_ref:
+            with get_connection(db_path) as conn:
+                conn.execute(
+                    "UPDATE paiements SET ref_externe = ? WHERE id = ?",
+                    (str(ext_ref), paiement_id),
+                )
+        with get_connection(db_path) as conn:
+            _record_api_log(
+                conn,
+                "POST",
+                url,
+                {"title": payload["title"], "amount": montant, "syncRef": paiement_id},
+                {"checkoutLink": launch_url, "reference": ext_ref},
+                200,
+                paiement_id=paiement_id,
+                ref_vente=ref_vente,
+            )
+        return launch_url
+    except Exception as exc:
+        with get_connection(db_path) as conn:
+            _record_api_log(
+                conn,
+                "POST",
+                url,
+                {"title": payload["title"], "amount": montant, "syncRef": paiement_id},
+                {"error": str(exc)},
+                502,
+                paiement_id=paiement_id,
+                ref_vente=ref_vente,
+            )
+        return None
 
 
 def _try_create_wave_checkout_session(
@@ -800,6 +909,105 @@ def handle_webhook(raw_body: bytes, signature: str, db_path: Optional[Path] = No
 
     return {
         "acknowledged": True,
+        "already_processed": was_duplicate,
+        "transaction": updated_tx,
+    }
+
+
+def handle_fineopay_callback(
+    raw_body: bytes,
+    headers: dict[str, str],
+    db_path: Optional[Path] = None,
+) -> dict[str, Any]:
+    """
+    Reçoit le callback serveur-à-serveur de FineoPay (POST /api/v1/webhooks/fineopay).
+    Ne fait jamais confiance à la redirection navigateur du client.
+    """
+    try:
+        data = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PaymentValidationError("Payload callback FineoPay invalide.", 400, "INVALID_JSON") from exc
+
+    if not isinstance(data, dict):
+        raise PaymentValidationError("Le payload FineoPay doit être un objet JSON.", 400, "INVALID_JSON_OBJECT")
+
+    forbidden = _contains_forbidden_secret(data)
+    if forbidden:
+        raise PaymentValidationError(
+            f"Donnée sensible interdite ('{forbidden}') dans le callback FineoPay.",
+            status_code=400,
+            code_erreur="FORBIDDEN_PIN_DATA",
+        )
+
+    headers_lower = {str(k).lower(): str(v).strip() for k, v in headers.items()}
+    if FINEOPAY_BUSINESS_CODE:
+        req_bcode = (
+            headers_lower.get("businesscode")
+            or headers_lower.get("x-business-code")
+            or str(data.get("businessCode") or "").strip()
+        )
+        if req_bcode != FINEOPAY_BUSINESS_CODE:
+            raise PaymentValidationError(
+                "Identifiant businessCode FineoPay invalide ou absent.",
+                status_code=401,
+                code_erreur="INVALID_FINEOPAY_BUSINESS_CODE",
+            )
+
+    nested = data.get("data") if isinstance(data.get("data"), dict) else {}
+    ref = (
+        data.get("syncRef")
+        or nested.get("syncRef")
+        or data.get("payment_id")
+        or data.get("reference")
+        or nested.get("reference")
+    )
+    if not ref:
+        raise PaymentValidationError("Référence (syncRef/reference) absente du callback FineoPay.", 400, "MISSING_REFERENCE")
+
+    tx = get_transaction(str(ref), db_path=db_path)
+    if not tx:
+        raise PaymentValidationError(
+            f"Référence FineoPay inconnue '{ref}'. Aucune vente modifiée.",
+            status_code=404,
+            code_erreur="UNKNOWN_REFERENCE",
+        )
+
+    status_raw = str(data.get("status") or nested.get("status") or data.get("event") or "").strip().upper()
+    mapping = {
+        "PAID": ("reussi", "200_FINEOPAY_PAID", "Callback FineoPay certifié : paiement confirmé."),
+        "SUCCESS": ("reussi", "200_FINEOPAY_SUCCESS", "Callback FineoPay certifié : paiement confirmé."),
+        "SUCCESSFUL": ("reussi", "200_FINEOPAY_SUCCESSFUL", "Callback FineoPay certifié : paiement confirmé."),
+        "COMPLETED": ("reussi", "200_FINEOPAY_COMPLETED", "Callback FineoPay certifié : paiement confirmé."),
+        "PAYMENT.SUCCESS": ("reussi", "200_FINEOPAY_SUCCESS", "Callback FineoPay certifié : paiement confirmé."),
+        "FAILED": ("echoue", "402_FINEOPAY_FAILED", "Callback FineoPay : paiement refusé."),
+        "FAIL": ("echoue", "402_FINEOPAY_FAILED", "Callback FineoPay : paiement refusé."),
+        "REJECTED": ("echoue", "402_FINEOPAY_REJECTED", "Callback FineoPay : paiement rejeté."),
+        "CANCELLED": ("annule", "403_FINEOPAY_CANCELLED", "Callback FineoPay : paiement annulé."),
+        "CANCELED": ("annule", "403_FINEOPAY_CANCELLED", "Callback FineoPay : paiement annulé."),
+        "EXPIRED": ("annule", "403_FINEOPAY_EXPIRED", "Callback FineoPay : session expirée."),
+        "PENDING": ("en_attente", "202_FINEOPAY_PENDING", "Callback FineoPay : transaction en attente."),
+    }
+    if status_raw not in mapping:
+        raise PaymentValidationError(f"Statut FineoPay non supporté : {status_raw}", 400, "INVALID_STATUS")
+
+    nouveau_statut, code_rep, msg = mapping[status_raw]
+    updated_tx, was_duplicate = apply_payment_transition(tx["id"], nouveau_statut, code_rep, msg, db_path=db_path)
+
+    with get_connection(db_path) as conn:
+        _record_api_log(
+            conn,
+            "WEBHOOK",
+            "/api/v1/webhooks/fineopay",
+            {"syncRef": tx["id"], "status": status_raw},
+            {"acknowledged": True, "already_processed": was_duplicate, "statut_final": updated_tx["statut"]},
+            200,
+            paiement_id=tx["id"],
+            ref_vente=tx["refVente"],
+        )
+
+    return {
+        "acknowledged": True,
+        "provider": "fineopay",
         "already_processed": was_duplicate,
         "transaction": updated_tx,
     }

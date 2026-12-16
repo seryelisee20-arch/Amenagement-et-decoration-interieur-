@@ -368,7 +368,7 @@
             <div class="qr-center-badge">W</div>
           </div>
           <p class="qr-caption">
-            Scannez ce code avec votre application Wave ou cliquez sur le bouton ci-dessous pour autoriser le paiement.
+            Mode en attente de clés API FineoPay : aucun auto-paiement côté client n'est autorisé. La commande reste <strong>EN ATTENTE</strong> jusqu'à confirmation serveur FineoPay ou contrôle ORCA Déco.
           </p>
         </div>
 
@@ -382,14 +382,14 @@
             <span class="details-val" id="waveClientPhone">—</span>
           </div>
           <div class="details-row">
-            <span class="details-label">Frais Wave client</span>
-            <span class="details-val" style="color: #059669;">0 FCFA (Sans frais)</span>
+            <span class="details-label">Passerelle configurée</span>
+            <span class="details-val" style="color: #0e7490;">FineoPay / Wave CI (En attente)</span>
           </div>
         </div>
 
         <div class="actions">
           <button type="button" class="btn-wave-pay" id="btnWaveAuthorize">
-            Confirmer et payer <span id="waveBtnAmount">387 000 FCFA</span>
+            Soumettre et conserver EN ATTENTE (<span id="waveBtnAmount">387 000 FCFA</span>)
           </button>
           <button type="button" class="btn-cancel" id="btnWaveCancel">
             Annuler et retourner chez ORCA Déco
@@ -399,17 +399,17 @@
 
       <div id="processingView" class="status-panel">
         <div class="spinner"></div>
-        <h2 class="status-title">Validation Wave en cours...</h2>
+        <h2 class="status-title">Enregistrement de la demande...</h2>
         <p class="status-desc">
-          Confirmation de la transaction auprès de la passerelle Wave Mobile Money. Veuillez patienter quelques secondes.
+          Mise en file d'attente pour vérification serveur (webhook FineoPay ou validation vendeur ORCA Déco).
         </p>
       </div>
 
       <div id="successView" class="status-panel">
-        <div class="success-check">&#10003;</div>
-        <h2 class="status-title" style="color: #065f46;">Paiement Wave approuvé !</h2>
+        <div class="success-check" style="background: #fffbeb; color: #b45309;">&#8987;</div>
+        <h2 class="status-title" style="color: #b45309;">Demande conservée EN ATTENTE</h2>
         <p class="status-desc" id="successRedirectMsg">
-          Redirection automatique vers votre reçu ORCA Déco CI...
+          Retour vers ORCA Déco CI. La vente passera à PAYÉE dès confirmation serveur...
         </p>
       </div>
     </section>
@@ -523,34 +523,12 @@
         checkoutView.style.display = 'none';
         processingView.classList.add('active');
 
-        await new Promise(resolve => setTimeout(resolve, 1100));
-
-        let reconciledTx = {
-          ...tx,
-          statut: 'reussi',
-          statutVente: 'payee'
-        };
-
-        try {
-          if (tx.id && window.location.protocol.startsWith('http')) {
-            const res = await fetch(`/api/v1/payments/${encodeURIComponent(tx.id)}/reconcile`, {
-              method: 'POST'
-            });
-            if (res.ok) {
-              const data = await res.json();
-              if (data.transaction) {
-                reconciledTx = data.transaction;
-              }
-            }
-          }
-        } catch (err) {
-          console.warn('Validation locale Wave Checkout:', err);
-        }
+        await new Promise(resolve => setTimeout(resolve, 650));
 
         try {
           sessionStorage.setItem('orca_wave_result', JSON.stringify({
-            status: 'success',
-            transaction: reconciledTx
+            status: 'pending_review',
+            transaction: tx
           }));
           sessionStorage.removeItem('orca_wave_pending_tx');
         } catch (e) {}
@@ -559,7 +537,7 @@
         successView.classList.add('active');
 
         setTimeout(() => {
-          window.location.href = `/?wave_status=success&tx=${encodeURIComponent(reconciledTx.id)}`;
+          window.location.href = `/?wave_status=pending_review&tx=${encodeURIComponent(tx.id)}`;
         }, 900);
       });
 

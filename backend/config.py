@@ -20,6 +20,20 @@ DB_PATH = Path(os.environ.get("ORCA_DB_PATH", _DEFAULT_DB))
 SERVER_HOST = os.environ.get("ORCA_HOST", "127.0.0.1")
 SERVER_PORT = int(os.environ.get("ORCA_PORT", "5173"))
 
+# Passerelle agrégatrice FineoPay (strictement côté serveur)
+FINEOPAY_BASE_URL = os.environ.get("FINEOPAY_BASE_URL", "https://api.fineopay.com").strip().rstrip("/")
+FINEOPAY_CHECKOUT_PATH = os.environ.get("FINEOPAY_CHECKOUT_PATH", "/api/v1/business/dev/checkout-link").strip()
+FINEOPAY_BUSINESS_CODE = os.environ.get("FINEOPAY_BUSINESS_CODE", "").strip()
+FINEOPAY_API_KEY = os.environ.get("FINEOPAY_API_KEY", "").strip()
+FINEOPAY_CALLBACK_URL = os.environ.get(
+    "FINEOPAY_CALLBACK_URL",
+    "https://amenagement-et-decoration-interieur.vercel.app/api/v1/webhooks/fineopay",
+).strip()
+FINEOPAY_RETURN_URL = os.environ.get(
+    "FINEOPAY_RETURN_URL",
+    "https://amenagement-et-decoration-interieur.vercel.app/?fineopay_return=1",
+).strip()
+
 # Compte Wave marchand / lien de paiement (strictement côté serveur)
 WAVE_BENEFICIARY_PHONE = os.environ.get("WAVE_BENEFICIARY_PHONE", "+225 05 74 13 88 72")
 WAVE_PAYMENT_URL = os.environ.get("WAVE_PAYMENT_URL", "").strip()
