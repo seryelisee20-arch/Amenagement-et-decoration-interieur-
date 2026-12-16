@@ -25,6 +25,10 @@ FINEOPAY_BASE_URL = os.environ.get("FINEOPAY_BASE_URL", "https://api.fineopay.co
 FINEOPAY_CHECKOUT_PATH = os.environ.get("FINEOPAY_CHECKOUT_PATH", "/api/v1/business/dev/checkout-link").strip()
 FINEOPAY_BUSINESS_CODE = os.environ.get("FINEOPAY_BUSINESS_CODE", "").strip()
 FINEOPAY_API_KEY = os.environ.get("FINEOPAY_API_KEY", "").strip()
+FINEOPAY_CHECKOUT_URL = os.environ.get(
+    "FINEOPAY_CHECKOUT_URL",
+    "https://app.fineopay.com/studio_christ__HI3/christ_elisee_IIY/checkout",
+).strip()
 FINEOPAY_CALLBACK_URL = os.environ.get(
     "FINEOPAY_CALLBACK_URL",
     "https://amenagement-et-decoration-interieur.vercel.app/api/v1/webhooks/fineopay",

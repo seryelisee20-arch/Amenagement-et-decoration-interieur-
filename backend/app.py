@@ -25,6 +25,7 @@ from backend.config import (
     DB_PATH,
     FINEOPAY_API_KEY,
     FINEOPAY_BUSINESS_CODE,
+    FINEOPAY_CHECKOUT_URL,
     FRONTEND_DIR,
     OPERATEURS_META,
     SERVER_HOST,
@@ -152,6 +153,7 @@ class OrcaRequestHandler(BaseHTTPRequestHandler):
                         "service": "orca-deco-ci-backend",
                         "database": "sqlite",
                         "fineopayConfigured": bool(FINEOPAY_BUSINESS_CODE and FINEOPAY_API_KEY),
+                        "fineopayLinkConfigured": bool(FINEOPAY_CHECKOUT_URL),
                         "operateurs": [op["id"] for op in OPERATEURS_META],
                     },
                 )

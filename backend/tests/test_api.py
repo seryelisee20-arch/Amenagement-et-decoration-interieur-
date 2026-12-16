@@ -467,6 +467,31 @@ class OrcaBackendApiTests(unittest.TestCase):
             gateway.FINEOPAY_API_KEY = old_key
             gateway.urllib.request.urlopen = old_urlopen
 
+    def test_14_fineopay_public_checkout_link(self):
+        h_status, h_data = self._request("GET", "/api/v1/health")
+        self.assertEqual(h_status, 200)
+        self.assertTrue(h_data.get("fineopayLinkConfigured"))
+
+        p_status, p_data = self._request(
+            "POST",
+            "/api/v1/payments/initiate",
+            {
+                "canal": "en_ligne",
+                "operateur": "wave",
+                "montant": 387000,
+                "client": {"nom": "Client ORCA", "telephone": "+225 07 48 92 11 22"},
+                "scenario": "timeout_attente",
+                "useHostedCheckout": True,
+            },
+        )
+        self.assertEqual(p_status, 202)
+        self.assertEqual(p_data.get("providerGateway"), "fineopay_link")
+        self.assertEqual(
+            p_data.get("launchUrl"),
+            "https://app.fineopay.com/studio_christ__HI3/christ_elisee_IIY/checkout",
+        )
+        self.assertEqual(p_data["transaction"]["statut"], "en_attente")
+
 
 if __name__ == "__main__":
     unittest.main()

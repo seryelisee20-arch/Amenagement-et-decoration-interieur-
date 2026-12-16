@@ -449,7 +449,8 @@ class OrcaAppController {
       btn.textContent = 'Traitement de la transaction...';
     }
 
-    const isWaveDirect = this.operateurActif === 'wave' && apiMock.scenarioActif === SCENARIOS_SIMULATION.SUCCES;
+    const useHostedCheckout = apiMock.scenarioActif === SCENARIOS_SIMULATION.SUCCES;
+    const isWaveDirect = this.operateurActif === 'wave' && useHostedCheckout;
 
     // Soumission sécurisée via le Back-End API (ou repli local si hors-ligne)
     const res = await apiMock.soumettrePaiement({
@@ -466,7 +467,8 @@ class OrcaAppController {
         { id: 'ORC-TAB-02', nom: "Table Basse Bietry", qte: 1, prix: 107000 }
       ],
       vendeur: 'Espace Client ORCA Déco',
-      scenarioOverride: isWaveDirect ? SCENARIOS_SIMULATION.TIMEOUT_ATTENTE : null
+      scenarioOverride: useHostedCheckout ? SCENARIOS_SIMULATION.TIMEOUT_ATTENTE : null,
+      useHostedCheckout
     });
 
     if (btn) {

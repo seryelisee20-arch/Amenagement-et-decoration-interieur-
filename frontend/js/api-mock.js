@@ -87,7 +87,7 @@ class ApiMobileMoneyClient {
   /**
    * RF02 & RF04 : Initialisation et exécution via l'API Back-End SQLite
    */
-  async soumettrePaiement({ canal, montant, client, operateur, articles, vendeur, scenarioOverride = null }) {
+  async soumettrePaiement({ canal, montant, client, operateur, articles, vendeur, scenarioOverride = null, useHostedCheckout = false }) {
     const scenario = scenarioOverride || this.scenarioActif;
     if (store.backendConnecte && API_BASE) {
       const res = await fetch(`${API_BASE}/payments/initiate`, {
@@ -100,7 +100,8 @@ class ApiMobileMoneyClient {
           operateur,
           articles,
           vendeur,
-          scenario
+          scenario,
+          useHostedCheckout
         })
       });
 
@@ -127,11 +128,14 @@ class ApiMobileMoneyClient {
     // Repli hors-ligne local si le serveur Python n'est pas lancé
     const transaction = store.creerTransaction({ canal, montant, client, operateur, articles, vendeur });
     const res = await this.initierPaiementLocal(transaction, scenario);
+    const offlineLaunchUrl = useHostedCheckout
+      ? 'https://app.fineopay.com/studio_christ__HI3/christ_elisee_IIY/checkout'
+      : null;
     return {
       ...res,
-      launchUrl: null,
-      waveLaunchUrl: null,
-      providerGateway: 'offline',
+      launchUrl: offlineLaunchUrl,
+      waveLaunchUrl: operateur === 'wave' ? offlineLaunchUrl : null,
+      providerGateway: useHostedCheckout ? 'fineopay_link' : 'offline',
       transaction
     };
   }

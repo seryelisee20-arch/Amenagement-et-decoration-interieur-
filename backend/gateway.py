@@ -27,6 +27,7 @@ from .config import (
     FINEOPAY_BUSINESS_CODE,
     FINEOPAY_CALLBACK_URL,
     FINEOPAY_CHECKOUT_PATH,
+    FINEOPAY_CHECKOUT_URL,
     FINEOPAY_RETURN_URL,
     FORBIDDEN_SECRET_FIELDS,
     INTERNAL_WEBHOOK_SECRET,
@@ -512,9 +513,10 @@ def initiate_payment(body: dict[str, Any], db_path: Optional[Path] = None) -> di
             ref_vente=ref_vente,
         )
 
-    # 3) Si FineoPay (businessCode + apiKey) ou Wave Business API est configuré, créer la session hébergée officielle
+    # 3) Si FineoPay (API ou lien de paiement), ou Wave Business API est configuré, préparer l'URL de redirection hébergée
     fineopay_launch_url = None
     wave_launch_url = None
+    fineopay_link_url = None
     if scenario in ("succes", "timeout_attente"):
         fineopay_launch_url = _try_create_fineopay_checkout(
             paiement_id=paiement_id,
@@ -530,16 +532,26 @@ def initiate_payment(body: dict[str, Any], db_path: Optional[Path] = None) -> di
                 montant=montant,
                 db_path=db_path,
             )
+        if not fineopay_launch_url and not wave_launch_url and FINEOPAY_CHECKOUT_URL and (
+            scenario == "timeout_attente" or bool(body.get("useHostedCheckout"))
+        ):
+            fineopay_link_url = FINEOPAY_CHECKOUT_URL
 
-    launch_url = fineopay_launch_url or wave_launch_url
+    launch_url = fineopay_launch_url or wave_launch_url or fineopay_link_url
     # Dès qu'une passerelle externe hébergée prend le relais, la transaction reste EN ATTENTE
     # jusqu'au callback serveur certifié (jamais marquée payée avant confirmation réelle).
     effective_scenario = "timeout_attente" if launch_url else scenario
 
     res = _resolve_gateway_scenario(paiement_id, ref_vente, ref_externe, operateur, montant, effective_scenario, provider_url, db_path)
-    if launch_url:
-        res["launchUrl"] = launch_url
-        res["providerGateway"] = "fineopay" if fineopay_launch_url else "wave_direct"
+    if fineopay_launch_url:
+        res["launchUrl"] = fineopay_launch_url
+        res["providerGateway"] = "fineopay"
+    elif wave_launch_url:
+        res["launchUrl"] = wave_launch_url
+        res["providerGateway"] = "wave_direct"
+    elif fineopay_link_url:
+        res["launchUrl"] = fineopay_link_url
+        res["providerGateway"] = "fineopay_link"
     else:
         res["providerGateway"] = "sandbox"
     if operateur == "wave":
