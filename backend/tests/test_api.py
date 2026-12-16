@@ -310,6 +310,24 @@ class OrcaBackendApiTests(unittest.TestCase):
         self.assertEqual(s5, 200)
         self.assertTrue(d5["succes"])
 
+    def test_11_vercel_handler_rewrite(self):
+        from http.server import ThreadingHTTPServer
+        from api.index import handler as vercel_handler
+
+        v_server = ThreadingHTTPServer(("127.0.0.1", 0), vercel_handler)
+        v_server.db_path = self.db_path
+        t = threading.Thread(target=v_server.serve_forever, daemon=True)
+        t.start()
+        try:
+            url = f"http://127.0.0.1:{v_server.server_port}/api/index?__path=/api/v1/health"
+            with urllib.request.urlopen(url, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                data = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(data["status"], "ok")
+        finally:
+            v_server.shutdown()
+            v_server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,7 +13,9 @@ BASE_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = BASE_DIR.parent
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
 DATA_DIR = BASE_DIR / "data"
-DB_PATH = Path(os.environ.get("ORCA_DB_PATH", str(DATA_DIR / "orca_deco.db")))
+IS_SERVERLESS = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+_DEFAULT_DB = "/tmp/orca_deco.db" if IS_SERVERLESS else str(DATA_DIR / "orca_deco.db")
+DB_PATH = Path(os.environ.get("ORCA_DB_PATH", _DEFAULT_DB))
 
 SERVER_HOST = os.environ.get("ORCA_HOST", "127.0.0.1")
 SERVER_PORT = int(os.environ.get("ORCA_PORT", "5173"))

@@ -110,6 +110,26 @@ class OrcaRequestHandler(BaseHTTPRequestHandler):
             raise PaymentValidationError("Le corps JSON doit être un objet.", 400, "INVALID_JSON_OBJECT")
         return data
 
+    def _get_db_path(self) -> Path:
+        db_path = getattr(self.server, "db_path", None)
+        if db_path is not None:
+            return Path(db_path)
+        init_db(DB_PATH)
+        return DB_PATH
+
+    def _get_frontend_dir(self) -> Path:
+        fdir = getattr(self.server, "frontend_dir", None)
+        return Path(fdir) if fdir is not None else FRONTEND_DIR
+
+    def _parse_request_target(self) -> tuple[str, dict[str, list[str]]]:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        qs = parse_qs(parsed.query)
+        if path == "/api/index" and "__path" in qs:
+            path = qs["__path"][0]
+            qs = {k: v for k, v in qs.items() if k != "__path"}
+        return path, qs
+
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.NO_CONTENT)
         self._send_cors_headers()
@@ -117,10 +137,8 @@ class OrcaRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self) -> None:
-        parsed = urlparse(self.path)
-        path = parsed.path
-        qs = parse_qs(parsed.query)
-        db_path = self.server.db_path
+        path, qs = self._parse_request_target()
+        db_path = self._get_db_path()
 
         try:
             if path == "/api/v1/health":
@@ -193,9 +211,8 @@ class OrcaRequestHandler(BaseHTTPRequestHandler):
             self._send_json(500, {"error": "INTERNAL_SERVER_ERROR", "message": str(exc)})
 
     def do_POST(self) -> None:
-        parsed = urlparse(self.path)
-        path = parsed.path
-        db_path = self.server.db_path
+        path, _ = self._parse_request_target()
+        db_path = self._get_db_path()
 
         try:
             if path == "/api/v1/payments/initiate":
@@ -279,8 +296,8 @@ class OrcaRequestHandler(BaseHTTPRequestHandler):
 
     def _serve_static(self, req_path: str) -> None:
         rel = unquote(req_path.lstrip("/")) or "index.html"
-        target = (self.server.frontend_dir / rel).resolve()
-        frontend_root = self.server.frontend_dir.resolve()
+        frontend_root = self._get_frontend_dir().resolve()
+        target = (frontend_root / rel).resolve()
 
         # Empêcher toute traversée de répertoire
         if not str(target).startswith(str(frontend_root)):
