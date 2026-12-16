@@ -596,8 +596,9 @@ class OrcaAppController {
     const params = new URLSearchParams(window.location.search);
     const waveStatus = params.get('wave_status');
     const fineopayReturn = params.get('fineopay_return');
+    const cinetpayReturn = params.get('cinetpay_return');
     const txId = params.get('tx');
-    if (!waveStatus && !fineopayReturn) return;
+    if (!waveStatus && !fineopayReturn && !cinetpayReturn) return;
 
     try {
       window.history.replaceState({}, '', window.location.pathname);

@@ -468,62 +468,161 @@ class OrcaBackendApiTests(unittest.TestCase):
             gateway.urllib.request.urlopen = old_urlopen
 
     def test_14_fineopay_public_checkout_link(self):
+        from backend import gateway
+        old_url = gateway.FINEOPAY_CHECKOUT_URL
+        gateway.FINEOPAY_CHECKOUT_URL = "https://app.fineopay.com/studio_christ__HI3/christ_elisee_IIY/checkout"
+        try:
+            p_status, p_data = self._request(
+                "POST",
+                "/api/v1/payments/initiate",
+                {
+                    "canal": "en_ligne",
+                    "operateur": "wave",
+                    "montant": 387000,
+                    "client": {"nom": "Client ORCA", "telephone": ""},
+                    "scenario": "timeout_attente",
+                    "useHostedCheckout": True,
+                },
+            )
+            self.assertEqual(p_status, 202)
+            self.assertEqual(p_data.get("providerGateway"), "fineopay_link")
+            self.assertEqual(
+                p_data.get("launchUrl"),
+                "https://app.fineopay.com/studio_christ__HI3/christ_elisee_IIY/checkout",
+            )
+            self.assertEqual(p_data["transaction"]["statut"], "en_attente")
+            self.assertEqual(p_data["transaction"]["client"]["telephone"], "Saisi sur FineoPay")
+
+            # Vérifier qu'un numéro invalide comme 93777777 pour Moov CI est rejeté (400)
+            bad_moov_status, _ = self._request(
+                "POST",
+                "/api/v1/payments/initiate",
+                {
+                    "canal": "en_ligne",
+                    "operateur": "moov",
+                    "montant": 93383,
+                    "client": {"nom": "Client ORCA", "telephone": "+225 93 77 77 77"},
+                    "scenario": "timeout_attente",
+                    "useHostedCheckout": True,
+                },
+            )
+            self.assertEqual(bad_moov_status, 400)
+
+            # Vérifier qu'un numéro Moov CI valide (01...) est accepté avec le lien FineoPay
+            ok_moov_status, ok_moov_data = self._request(
+                "POST",
+                "/api/v1/payments/initiate",
+                {
+                    "canal": "en_ligne",
+                    "operateur": "moov",
+                    "montant": 387000,
+                    "client": {"nom": "Client ORCA", "telephone": "+225 01 54 85 40 53"},
+                    "scenario": "timeout_attente",
+                    "useHostedCheckout": True,
+                },
+            )
+            self.assertEqual(ok_moov_status, 202)
+            self.assertEqual(ok_moov_data.get("providerGateway"), "fineopay_link")
+            self.assertEqual(ok_moov_data["transaction"]["client"]["telephone"], "+225 01 54 85 40 53")
+        finally:
+            gateway.FINEOPAY_CHECKOUT_URL = old_url
+
+    def test_15_cinetpay_v2_checkout_and_verify(self):
         h_status, h_data = self._request("GET", "/api/v1/health")
         self.assertEqual(h_status, 200)
-        self.assertTrue(h_data.get("fineopayLinkConfigured"))
+        self.assertIn("cinetpayConfigured", h_data)
+        self.assertFalse(h_data["cinetpayConfigured"])
 
-        p_status, p_data = self._request(
-            "POST",
-            "/api/v1/payments/initiate",
-            {
-                "canal": "en_ligne",
-                "operateur": "wave",
-                "montant": 387000,
-                "client": {"nom": "Client ORCA", "telephone": ""},
-                "scenario": "timeout_attente",
-                "useHostedCheckout": True,
-            },
-        )
-        self.assertEqual(p_status, 202)
-        self.assertEqual(p_data.get("providerGateway"), "fineopay_link")
-        self.assertEqual(
-            p_data.get("launchUrl"),
-            "https://app.fineopay.com/studio_christ__HI3/christ_elisee_IIY/checkout",
-        )
-        self.assertEqual(p_data["transaction"]["statut"], "en_attente")
-        self.assertEqual(p_data["transaction"]["client"]["telephone"], "Saisi sur FineoPay")
+        from backend import gateway
+        old_key = gateway.CINETPAY_API_KEY
+        old_site = gateway.CINETPAY_SITE_ID
+        old_urlopen = gateway.urllib.request.urlopen
 
-        # Vérifier qu'un numéro invalide comme 93777777 pour Moov CI est rejeté (400)
-        bad_moov_status, _ = self._request(
-            "POST",
-            "/api/v1/payments/initiate",
-            {
-                "canal": "en_ligne",
-                "operateur": "moov",
-                "montant": 93383,
-                "client": {"nom": "Client ORCA", "telephone": "+225 93 77 77 77"},
-                "scenario": "timeout_attente",
-                "useHostedCheckout": True,
-            },
-        )
-        self.assertEqual(bad_moov_status, 400)
+        captured_init_body = {}
 
-        # Vérifier qu'un numéro Moov CI valide (01...) est accepté avec le lien FineoPay
-        ok_moov_status, ok_moov_data = self._request(
-            "POST",
-            "/api/v1/payments/initiate",
-            {
-                "canal": "en_ligne",
-                "operateur": "moov",
-                "montant": 387000,
-                "client": {"nom": "Client ORCA", "telephone": "+225 01 54 85 40 53"},
-                "scenario": "timeout_attente",
-                "useHostedCheckout": True,
-            },
-        )
-        self.assertEqual(ok_moov_status, 202)
-        self.assertEqual(ok_moov_data.get("providerGateway"), "fineopay_link")
-        self.assertEqual(ok_moov_data["transaction"]["client"]["telephone"], "+225 01 54 85 40 53")
+        class FakeCinetResp:
+            status = 200
+
+            def __init__(self, payload_dict):
+                self._payload = json.dumps(payload_dict).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def read(self):
+                return self._payload
+
+        def mock_urlopen(req, *args, **kwargs):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if "cinetpay.com/v2/payment/check" in url:
+                return FakeCinetResp({
+                    "code": "00",
+                    "message": "SUCCES",
+                    "data": {"amount": "387000", "currency": "XOF", "status": "ACCEPTED"},
+                })
+            if "cinetpay.com/v2/payment" in url:
+                nonlocal captured_init_body
+                captured_init_body = json.loads(req.data.decode("utf-8"))
+                return FakeCinetResp({
+                    "code": "201",
+                    "message": "CREATED",
+                    "data": {
+                        "payment_token": "tok_cinet_123",
+                        "payment_url": "https://checkout.cinetpay.com/payment/tok_cinet_123",
+                    },
+                })
+            return old_urlopen(req, *args, **kwargs)
+
+        gateway.CINETPAY_API_KEY = "cinet_test_apikey"
+        gateway.CINETPAY_SITE_ID = "999888"
+        gateway.urllib.request.urlopen = mock_urlopen
+        try:
+            p_status, p_data = self._request(
+                "POST",
+                "/api/v1/payments/initiate",
+                {
+                    "canal": "en_ligne",
+                    "operateur": "moov",
+                    "montant": 387000,
+                    "client": {"nom": "Client ORCA", "telephone": "+225 01 54 85 40 53"},
+                    "articles": [{"id": "ORC-SAL-01", "nom": "Canapé", "qte": 1, "prix": 387000}],
+                    "scenario": "succes",
+                    "useHostedCheckout": True,
+                },
+            )
+            self.assertEqual(p_status, 202)
+            self.assertEqual(p_data.get("providerGateway"), "cinetpay")
+            self.assertEqual(p_data.get("launchUrl"), "https://checkout.cinetpay.com/payment/tok_cinet_123")
+            self.assertEqual(captured_init_body.get("amount"), 387000)
+            self.assertEqual(captured_init_body.get("customer_phone_number"), "+2250154854053")
+            self.assertEqual(p_data["transaction"]["statut"], "en_attente")
+            cinet_tx_id = p_data["transaction"]["refExterne"]
+
+            # Notification IPN form-urlencoded rejetée si mauvais site_id
+            bad_cb, _ = self._request(
+                "POST",
+                "/api/v1/webhooks/cinetpay",
+                {"cpm_site_id": "111111", "cpm_trans_id": cinet_tx_id},
+            )
+            self.assertEqual(bad_cb, 401)
+
+            # Notification IPN valide -> vérifie auprès de /v2/payment/check -> ACCEPTED -> payee
+            ok_cb, ok_data = self._request(
+                "POST",
+                "/api/v1/webhooks/cinetpay",
+                {"cpm_site_id": "999888", "cpm_trans_id": cinet_tx_id},
+            )
+            self.assertEqual(ok_cb, 200)
+            self.assertTrue(ok_data["acknowledged"])
+            self.assertEqual(ok_data["transaction"]["statut"], "reussi")
+            self.assertEqual(ok_data["transaction"]["statutVente"], "payee")
+        finally:
+            gateway.CINETPAY_API_KEY = old_key
+            gateway.CINETPAY_SITE_ID = old_site
+            gateway.urllib.request.urlopen = old_urlopen
 
 
 if __name__ == "__main__":

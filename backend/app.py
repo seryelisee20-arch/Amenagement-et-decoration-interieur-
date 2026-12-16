@@ -22,6 +22,8 @@ if __package__ is None or __package__ == "":
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from backend.config import (
+    CINETPAY_API_KEY,
+    CINETPAY_SITE_ID,
     DB_PATH,
     FINEOPAY_API_KEY,
     FINEOPAY_BUSINESS_CODE,
@@ -44,6 +46,7 @@ from backend.db import (
 from backend.gateway import (
     SCENARIOS_VALIDES,
     PaymentValidationError,
+    handle_cinetpay_callback,
     handle_fineopay_callback,
     handle_webhook,
     initiate_payment,
@@ -152,6 +155,7 @@ class OrcaRequestHandler(BaseHTTPRequestHandler):
                         "status": "ok",
                         "service": "orca-deco-ci-backend",
                         "database": "sqlite",
+                        "cinetpayConfigured": bool(CINETPAY_API_KEY and CINETPAY_SITE_ID),
                         "fineopayConfigured": bool(FINEOPAY_BUSINESS_CODE and FINEOPAY_API_KEY),
                         "fineopayLinkConfigured": bool(FINEOPAY_CHECKOUT_URL),
                         "operateurs": [op["id"] for op in OPERATEURS_META],
@@ -252,6 +256,13 @@ class OrcaRequestHandler(BaseHTTPRequestHandler):
                 raw = self._read_raw_body()
                 headers_dict = {k: v for k, v in self.headers.items()}
                 result = handle_fineopay_callback(raw, headers_dict, db_path=db_path)
+                self._send_json(200, result)
+                return
+
+            if path == "/api/v1/webhooks/cinetpay":
+                raw = self._read_raw_body()
+                headers_dict = {k: v for k, v in self.headers.items()}
+                result = handle_cinetpay_callback(raw, headers_dict, db_path=db_path)
                 self._send_json(200, result)
                 return
 

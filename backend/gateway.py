@@ -19,9 +19,16 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import parse_qs
 
 from .config import (
     CANAUX_VALIDES,
+    CINETPAY_API_KEY,
+    CINETPAY_BASE_URL,
+    CINETPAY_NOTIFY_URL,
+    CINETPAY_RETURN_URL,
+    CINETPAY_SECRET_KEY,
+    CINETPAY_SITE_ID,
     FINEOPAY_API_KEY,
     FINEOPAY_BASE_URL,
     FINEOPAY_BUSINESS_CODE,
@@ -517,37 +524,55 @@ def initiate_payment(body: dict[str, Any], db_path: Optional[Path] = None) -> di
             ref_vente=ref_vente,
         )
 
-    # 3) Si FineoPay (API ou lien de paiement), ou Wave Business API est configuré, préparer l'URL de redirection hébergée
+    # 3) Si CinetPay v2, FineoPay ou Wave Business API est configuré, préparer l'URL de redirection hébergée
+    cinetpay_launch_url = None
     fineopay_launch_url = None
     wave_launch_url = None
     fineopay_link_url = None
     if scenario in ("succes", "timeout_attente"):
-        fineopay_launch_url = _try_create_fineopay_checkout(
+        cinetpay_launch_url = _try_create_cinetpay_checkout(
             paiement_id=paiement_id,
             ref_vente=ref_vente,
             montant=montant,
             operateur=operateur,
+            client_nom=client_nom,
+            client_tel=client_tel,
             db_path=db_path,
         )
-        if not fineopay_launch_url and operateur == "wave":
+        if not cinetpay_launch_url:
+            fineopay_launch_url = _try_create_fineopay_checkout(
+                paiement_id=paiement_id,
+                ref_vente=ref_vente,
+                montant=montant,
+                operateur=operateur,
+                db_path=db_path,
+            )
+        if not cinetpay_launch_url and not fineopay_launch_url and operateur == "wave":
             wave_launch_url = _try_create_wave_checkout_session(
                 paiement_id=paiement_id,
                 ref_vente=ref_vente,
                 montant=montant,
                 db_path=db_path,
             )
-        if not fineopay_launch_url and not wave_launch_url and FINEOPAY_CHECKOUT_URL and (
-            scenario == "timeout_attente" or bool(body.get("useHostedCheckout"))
+        if (
+            not cinetpay_launch_url
+            and not fineopay_launch_url
+            and not wave_launch_url
+            and FINEOPAY_CHECKOUT_URL
+            and (scenario == "timeout_attente" or bool(body.get("useHostedCheckout")))
         ):
             fineopay_link_url = FINEOPAY_CHECKOUT_URL
 
-    launch_url = fineopay_launch_url or wave_launch_url or fineopay_link_url
+    launch_url = cinetpay_launch_url or fineopay_launch_url or wave_launch_url or fineopay_link_url
     # Dès qu'une passerelle externe hébergée prend le relais, la transaction reste EN ATTENTE
     # jusqu'au callback serveur certifié (jamais marquée payée avant confirmation réelle).
     effective_scenario = "timeout_attente" if launch_url else scenario
 
     res = _resolve_gateway_scenario(paiement_id, ref_vente, ref_externe, operateur, montant, effective_scenario, provider_url, db_path)
-    if fineopay_launch_url:
+    if cinetpay_launch_url:
+        res["launchUrl"] = cinetpay_launch_url
+        res["providerGateway"] = "cinetpay"
+    elif fineopay_launch_url:
         res["launchUrl"] = fineopay_launch_url
         res["providerGateway"] = "fineopay"
     elif wave_launch_url:
@@ -561,6 +586,87 @@ def initiate_payment(body: dict[str, Any], db_path: Optional[Path] = None) -> di
     if operateur == "wave":
         res["waveLaunchUrl"] = launch_url
     return res
+
+
+def _try_create_cinetpay_checkout(
+    paiement_id: str,
+    ref_vente: str,
+    montant: int,
+    operateur: str,
+    client_nom: str = "Client ORCA",
+    client_tel: str = "",
+    db_path: Optional[Path] = None,
+) -> Optional[str]:
+    """
+    Initialise une session de paiement officielle CinetPay API v2 (POST /v2/payment)
+    si CINETPAY_API_KEY et CINETPAY_SITE_ID sont configurés côté serveur.
+    """
+    if not CINETPAY_API_KEY or not CINETPAY_SITE_ID:
+        return None
+
+    url = f"{CINETPAY_BASE_URL}/payment"
+    cinetpay_tx_id = re.sub(r"[^A-Za-z0-9]", "", paiement_id)
+    sep = "&" if "?" in CINETPAY_RETURN_URL else "?"
+    payload: dict[str, Any] = {
+        "apikey": CINETPAY_API_KEY,
+        "site_id": CINETPAY_SITE_ID,
+        "transaction_id": cinetpay_tx_id,
+        "amount": int(montant),
+        "currency": "XOF",
+        "description": f"Commande {ref_vente} - ORCA Deco CI",
+        "notify_url": CINETPAY_NOTIFY_URL,
+        "return_url": f"{CINETPAY_RETURN_URL}{sep}tx={paiement_id}",
+        "channels": "MOBILE_MONEY",
+        "lang": "fr",
+        "metadata": paiement_id,
+        "customer_name": client_nom or "Client",
+        "customer_surname": "ORCA Deco",
+    }
+    clean_phone = re.sub(r"[^+\d]", "", client_tel or "")
+    if clean_phone:
+        payload["customer_phone_number"] = clean_phone
+
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        nested = data.get("data") if isinstance(data.get("data"), dict) else {}
+        launch_url = nested.get("payment_url") or data.get("payment_url")
+        with get_connection(db_path) as conn:
+            if launch_url:
+                conn.execute(
+                    "UPDATE paiements SET ref_externe = ? WHERE id = ?",
+                    (cinetpay_tx_id, paiement_id),
+                )
+            _record_api_log(
+                conn,
+                "POST",
+                url,
+                {"transaction_id": cinetpay_tx_id, "amount": int(montant), "channels": "MOBILE_MONEY"},
+                {"code": data.get("code"), "payment_url": launch_url},
+                200 if launch_url else 400,
+                paiement_id=paiement_id,
+                ref_vente=ref_vente,
+            )
+        return launch_url
+    except Exception as exc:
+        with get_connection(db_path) as conn:
+            _record_api_log(
+                conn,
+                "POST",
+                url,
+                {"transaction_id": cinetpay_tx_id, "amount": int(montant)},
+                {"error": str(exc)},
+                502,
+                paiement_id=paiement_id,
+                ref_vente=ref_vente,
+            )
+        return None
 
 
 def _try_create_fineopay_checkout(
@@ -1029,10 +1135,149 @@ def handle_fineopay_callback(
     }
 
 
+def _verify_cinetpay_transaction(
+    cinetpay_tx_id: str,
+    paiement_id: str,
+    ref_vente: str,
+    db_path: Optional[Path] = None,
+) -> tuple[str, dict[str, Any]]:
+    """
+    Interroge directement POST /v2/payment/check sur CinetPay pour connaître le statut réel
+    sans jamais faire confiance aux paramètres non vérifiés du navigateur ou du webhook brut.
+    """
+    url = f"{CINETPAY_BASE_URL}/payment/check"
+    payload = {
+        "apikey": CINETPAY_API_KEY,
+        "site_id": CINETPAY_SITE_ID,
+        "transaction_id": cinetpay_tx_id,
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+
+    nested = data.get("data") if isinstance(data.get("data"), dict) else {}
+    raw_status = str(nested.get("status") or data.get("status") or "").strip().upper()
+    mapping = {
+        "ACCEPTED": "reussi",
+        "SUCCESS": "reussi",
+        "REFUSED": "echoue",
+        "FAILED": "echoue",
+        "CANCELLED": "annule",
+        "CANCELED": "annule",
+    }
+    mapped_status = mapping.get(raw_status, "en_attente")
+
+    with get_connection(db_path) as conn:
+        _record_api_log(
+            conn,
+            "POST",
+            url,
+            {"transaction_id": cinetpay_tx_id},
+            {"code": data.get("code"), "status": raw_status, "mapped": mapped_status},
+            200,
+            paiement_id=paiement_id,
+            ref_vente=ref_vente,
+        )
+    return mapped_status, data
+
+
+def handle_cinetpay_callback(
+    raw_body: bytes,
+    headers: dict[str, str],
+    db_path: Optional[Path] = None,
+) -> dict[str, Any]:
+    """
+    Reçoit la notification IPN CinetPay (JSON ou form-urlencoded) et vérifie systématiquement
+    le statut officiel auprès de POST /v2/payment/check avant de marquer la vente PAYÉE.
+    """
+    raw_text = raw_body.decode("utf-8", errors="replace").strip()
+    data: dict[str, Any] = {}
+    if raw_text.startswith("{"):
+        try:
+            parsed = json.loads(raw_text)
+            if isinstance(parsed, dict):
+                data = parsed
+        except json.JSONDecodeError as exc:
+            raise PaymentValidationError("Payload notification CinetPay JSON invalide.", 400, "INVALID_JSON") from exc
+    elif raw_text:
+        qs = parse_qs(raw_text)
+        data = {k: (v[0] if len(v) == 1 else v) for k, v in qs.items()}
+
+    if not data:
+        raise PaymentValidationError("Payload notification CinetPay vide.", 400, "EMPTY_PAYLOAD")
+
+    forbidden = _contains_forbidden_secret(data)
+    if forbidden:
+        raise PaymentValidationError(
+            f"Donnée sensible interdite ('{forbidden}') dans le webhook CinetPay.",
+            status_code=400,
+            code_erreur="FORBIDDEN_PIN_DATA",
+        )
+
+    site_id_in = str(data.get("cpm_site_id") or data.get("site_id") or "").strip()
+    if CINETPAY_SITE_ID and site_id_in and site_id_in != CINETPAY_SITE_ID:
+        raise PaymentValidationError("site_id CinetPay invalide.", 401, "INVALID_CINETPAY_SITE_ID")
+
+    ref = str(
+        data.get("cpm_trans_id")
+        or data.get("transaction_id")
+        or data.get("cpm_custom")
+        or data.get("metadata")
+        or ""
+    ).strip()
+    if not ref:
+        raise PaymentValidationError("Référence transaction CinetPay absente.", 400, "MISSING_REFERENCE")
+
+    tx = get_transaction(ref, db_path=db_path)
+    if not tx:
+        raise PaymentValidationError(
+            f"Référence CinetPay inconnue '{ref}'. Aucune vente modifiée.",
+            status_code=404,
+            code_erreur="UNKNOWN_REFERENCE",
+        )
+
+    if not CINETPAY_API_KEY or not CINETPAY_SITE_ID:
+        raise PaymentValidationError(
+            "Clés CinetPay (CINETPAY_API_KEY / CINETPAY_SITE_ID) non configurées côté serveur.",
+            status_code=503,
+            code_erreur="CINETPAY_NOT_CONFIGURED",
+        )
+
+    cinetpay_tx_id = tx["refExterne"] or re.sub(r"[^A-Za-z0-9]", "", tx["id"])
+    verified_status, check_data = _verify_cinetpay_transaction(
+        cinetpay_tx_id=cinetpay_tx_id,
+        paiement_id=tx["id"],
+        ref_vente=tx["refVente"],
+        db_path=db_path,
+    )
+
+    msg_map = {
+        "reussi": ("200_CINETPAY_ACCEPTED", "Paiement vérifié auprès de CinetPay (/v2/payment/check). Vente confirmée PAYÉE."),
+        "echoue": ("402_CINETPAY_REFUSED", "Vérification CinetPay : paiement refusé."),
+        "annule": ("403_CINETPAY_CANCELLED", "Vérification CinetPay : paiement annulé."),
+        "en_attente": ("202_CINETPAY_PENDING", "Vérification CinetPay : transaction encore en attente."),
+    }
+    code_rep, msg = msg_map[verified_status]
+    updated_tx, was_duplicate = apply_payment_transition(tx["id"], verified_status, code_rep, msg, db_path=db_path)
+
+    return {
+        "acknowledged": True,
+        "provider": "cinetpay",
+        "already_processed": was_duplicate,
+        "cinetpay_check": check_data.get("data") or {},
+        "transaction": updated_tx,
+    }
+
+
 def reconcile_payment(paiement_id: str, db_path: Optional[Path] = None) -> dict[str, Any]:
     """
     RF07 : Interroge l'API du prestataire pour rapprocher une transaction.
-    Si la référence est inconnue, retourne 404 sans toucher aux autres ventes.
+    Si CinetPay v2 est configuré, interroge réellement /v2/payment/check.
     """
     tx = get_transaction(paiement_id, db_path=db_path)
     if not tx:
@@ -1041,6 +1286,33 @@ def reconcile_payment(paiement_id: str, db_path: Optional[Path] = None) -> dict[
             status_code=404,
             code_erreur="UNKNOWN_REFERENCE",
         )
+
+    if CINETPAY_API_KEY and CINETPAY_SITE_ID and tx["statut"] == "en_attente":
+        cinetpay_tx_id = tx["refExterne"] or re.sub(r"[^A-Za-z0-9]", "", tx["id"])
+        verified_status, _ = _verify_cinetpay_transaction(
+            cinetpay_tx_id=cinetpay_tx_id,
+            paiement_id=tx["id"],
+            ref_vente=tx["refVente"],
+            db_path=db_path,
+        )
+        msg_map = {
+            "reussi": ("200_CINETPAY_ACCEPTED", "Rapprochement CinetPay réussi : paiement confirmé PAYÉ."),
+            "echoue": ("402_CINETPAY_REFUSED", "Rapprochement CinetPay : paiement refusé."),
+            "annule": ("403_CINETPAY_CANCELLED", "Rapprochement CinetPay : paiement annulé."),
+            "en_attente": ("202_CINETPAY_PENDING", "Rapprochement CinetPay : transaction toujours en attente."),
+        }
+        code_rep, msg = msg_map[verified_status]
+        updated_tx, _ = apply_payment_transition(tx["id"], verified_status, code_rep, msg, db_path=db_path)
+        return {
+            "reponse": {
+                "operator_ref": updated_tx["refExterne"],
+                "verified_status": updated_tx["statut"],
+                "statut_vente": updated_tx["statutVente"],
+                "amount": updated_tx["montant"],
+                "matched": updated_tx["statut"] == "reussi",
+            },
+            "transaction": updated_tx,
+        }
 
     provider_url = f"{PROVIDER_CREDENTIALS[tx['operateur']]['base_url']}/payments/status/{tx['refExterne']}"
 
