@@ -6,14 +6,14 @@ Enseignant : Sedrick Kouagni
 Entreprise : ORCA Deco CI (Marcory) - Responsable : M. Kore
 
 Objectif :
-Integrer le paiement Mobile Money (Wave, Orange Money, MTN MoMo, Moov Money) au suivi des ventes d'ORCA Deco CI.
+Integrer le paiement Mobile Money (Wave, Orange Money, MTN MoMo) via Paystack Cote d'Ivoire au suivi des ventes d'ORCA Deco CI.
 
 Contenu de l'application :
 - Tableau de bord : total encaisse, transactions reussies, en attente ou echouees
-- Espace client : choix de l'operateur, controle du numero (chiffres uniquement et indicatif pays valide), recu
+- Espace client : selection des articles et quantites, choix de l'operateur, controle du numero (chiffres uniquement et indicatif pays valide), redirection Paystack et recu
 - Historique : recherche, verification API (rapprochement) et export CSV
-- Rapports : repartition par operateur
-- Back-end Python + SQLite (API REST et tests dans backend/tests/test_api.py)
+- Rapports : repartition par operateur (Wave, Orange Money, MTN MoMo)
+- Back-end Python + SQLite (API REST, webhook Paystack HMAC-SHA512 et tests dans backend/tests/test_api.py)
 
 Site en ligne :
 https://amenagement-et-decoration-interieur.vercel.app
