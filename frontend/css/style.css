@@ -1,10 +1,7 @@
-/* ==========================================================================
-   ORCA DÉCO CI - Design System Fidèle à la Maquette Figma
-   Plateforme de Gestion des Paiements Mobile Money
-   ========================================================================== */
+/* ORCA Déco CI - Feuille de styles principale */
 
 :root {
-  /* Nuances Modernes & Épurées (Figma) */
+  /* Palette générale */
   --bg-app: #f9fafb;
   --bg-sidebar: #0f172a;
   --bg-sidebar-hover: #1e293b;
@@ -64,9 +61,7 @@ body {
   overflow-x: hidden;
 }
 
-/* ==========================================================================
-   BARRE LATÉRALE (SIDEBAR FIGMA)
-   ========================================================================== */
+/* Barre latérale */
 .app-layout {
   display: flex;
   width: 100%;
@@ -192,9 +187,7 @@ body {
   color: #94a3b8;
 }
 
-/* ==========================================================================
-   ZONE DE CONTENU PRINCIPALE (MAIN CONTENT)
-   ========================================================================== */
+/* Contenu principal */
 .main-wrapper {
   flex: 1;
   display: flex;
@@ -252,9 +245,7 @@ body {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* ==========================================================================
-   COMPOSANTS PARTAGÉS (CARDS, BOUTONS, KPI)
-   ========================================================================== */
+/* Composants partagés */
 .card {
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
@@ -298,7 +289,7 @@ body {
   border-color: #d1d5db;
 }
 
-/* Grille de KPI (Figma Screen 1 & 4) */
+/* Indicateurs KPI */
 .kpi-row {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -364,9 +355,7 @@ body {
   color: var(--status-echoue-text);
 }
 
-/* ==========================================================================
-   VUE 1 : VUE D'ENSEMBLE (DASHBOARD FIGMA)
-   ========================================================================== */
+/* Vue d'ensemble */
 .overview-grid {
   display: grid;
   grid-template-columns: 2fr 1fr;
@@ -454,9 +443,7 @@ body {
   margin-top: 8px;
 }
 
-/* ==========================================================================
-   VUE 2 : ESPACE CLIENT (CHECKOUT NOIR ET BLANC FIGMA)
-   ========================================================================== */
+/* Espace client (Checkout) */
 .checkout-header-banner {
   background: #0f172a;
   color: #ffffff;
@@ -496,7 +483,7 @@ body {
   margin-bottom: 12px;
 }
 
-/* Sélection des Opérateurs façon Figma */
+/* Sélection des opérateurs */
 .operator-options-list {
   display: flex;
   flex-direction: column;
@@ -588,18 +575,38 @@ body {
   border-radius: var(--radius-sm);
   overflow: hidden;
   background: white;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.input-group-phone.is-valid {
+  border-color: #10b981;
+}
+
+.input-group-phone.is-invalid {
+  border-color: #ef4444;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.12);
 }
 
 .phone-prefix {
   background: #f8fafc;
-  padding: 10px 14px;
+  padding: 0 10px;
   border-right: 1px solid var(--border-subtle);
   font-size: 0.88rem;
   font-weight: 600;
   color: #334155;
   display: flex;
   align-items: center;
-  gap: 6px;
+}
+
+.phone-country-select {
+  border: none;
+  background: transparent;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #1e293b;
+  padding: 10px 4px;
+  outline: none;
+  cursor: pointer;
 }
 
 .phone-input {
@@ -608,6 +615,27 @@ body {
   padding: 10px 14px;
   font-size: 0.95rem;
   outline: none;
+  min-width: 0;
+}
+
+.phone-feedback {
+  font-size: 0.75rem;
+  color: #6b7280;
+  margin-top: 6px;
+}
+
+.phone-feedback.error {
+  color: #dc2626;
+  font-weight: 600;
+}
+
+.phone-feedback.valid {
+  color: #059669;
+  font-weight: 600;
+}
+
+.operator-option-card.unavailable {
+  opacity: 0.55;
 }
 
 /* Récapitulatif montant */
@@ -689,9 +717,7 @@ body {
   gap: 8px;
 }
 
-/* ==========================================================================
-   VUE 3 : TRANSACTIONS (HISTORIQUE COMPLET FIGMA)
-   ========================================================================== */
+/* Historique des transactions */
 .transactions-filter-strip {
   display: flex;
   justify-content: space-between;
@@ -733,9 +759,7 @@ body {
   outline: none;
 }
 
-/* ==========================================================================
-   VUE 4 : RAPPORTS (ANALYTICS PAR OPÉRATEUR FIGMA)
-   ========================================================================== */
+/* Rapports */
 .reports-layout {
   display: flex;
   flex-direction: column;
@@ -772,9 +796,7 @@ body {
 .fill-mtn { background-color: var(--color-mtn); }
 .fill-moov { background-color: var(--color-moov); }
 
-/* ==========================================================================
-   VUE 5 : SIMULATEUR D'API & TEST L3 (SOUTENANCE)
-   ========================================================================== */
+/* Simulateur passerelle */
 .simulator-layout {
   display: grid;
   grid-template-columns: 360px 1fr;
@@ -866,9 +888,7 @@ body {
 .terminal-log-entry.code-402, .terminal-log-entry.code-403 { border-left-color: #ef4444; }
 .terminal-log-entry.code-409 { border-left-color: #a855f7; }
 
-/* ==========================================================================
-   MODALE DE RÉSULTAT / REÇU
-   ========================================================================== */
+/* Modale de résultat / reçu */
 .modal-overlay {
   position: fixed;
   inset: 0;

@@ -326,14 +326,11 @@ def main() -> None:
         print("Impossible de démarrer le serveur back-end ORCA Déco CI.")
         sys.exit(1)
 
-    print("\n=======================================================")
-    print("  ORCA Déco CI - Back-End API & Front-End Intégré")
-    print("  Projet L3 Génie Logiciel - IIT 2026-2027")
-    print("=======================================================")
-    print(f"  Base SQLite : {DB_PATH}")
-    print(f"  Serveur actif sur : http://{SERVER_HOST}:{chosen_port}")
-    print(f"  API Healthcheck  : http://{SERVER_HOST}:{chosen_port}/api/v1/health")
-    print("  Appuyez sur Ctrl+C pour arrêter le serveur.\n")
+    print("\nORCA Déco CI - Serveur API & Front-End")
+    print(f"Base SQLite : {DB_PATH}")
+    print(f"Serveur actif sur : http://{SERVER_HOST}:{chosen_port}")
+    print(f"Healthcheck      : http://{SERVER_HOST}:{chosen_port}/api/v1/health")
+    print("Ctrl+C pour arrêter.\n")
 
     try:
         server.serve_forever()

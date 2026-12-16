@@ -1,5 +1,5 @@
 """
-ORCA Déco CI - Suite de tests d'intégration & validation (Slide 12).
+ORCA Déco CI - Suite de tests d'intégration et de validation fonctionnelle.
 
 Couvre les critères d'acceptation du cahier des charges :
 1. Paiement réussi -> Transaction confirmée, vente au statut `payee`, stock décrémenté.
@@ -77,7 +77,7 @@ class OrcaBackendApiTests(unittest.TestCase):
                 "canal": "en_ligne",
                 "operateur": "wave",
                 "montant": 485000,
-                "client": {"nom": "Aya Koné", "telephone": "+225 07 10 20 30"},
+                "client": {"nom": "Aya Koné", "telephone": "+225 07 10 20 30 40"},
                 "articles": [{"id": "ORC-SAL-01", "nom": "Canapé Assinie", "qte": 1, "prix": 485000}],
                 "scenario": "succes",
             },
@@ -98,7 +98,7 @@ class OrcaBackendApiTests(unittest.TestCase):
                 "canal": "magasin",
                 "operateur": "mtn",
                 "montant": 165000,
-                "client": {"nom": "Kouadio Marc", "telephone": "+225 05 11 22 33"},
+                "client": {"nom": "Kouadio Marc", "telephone": "+225 05 11 22 33 44"},
                 "articles": [{"id": "ORC-FAU-04", "nom": "Fauteuil Cocody", "qte": 1, "prix": 165000}],
                 "scenario": "solde_insuffisant",
             },
@@ -118,7 +118,7 @@ class OrcaBackendApiTests(unittest.TestCase):
                 "canal": "en_ligne",
                 "operateur": "orange",
                 "montant": 280000,
-                "client": {"nom": "Traoré Aminata", "telephone": "+225 07 88 99 00"},
+                "client": {"nom": "Traoré Aminata", "telephone": "+225 07 88 99 00 11"},
                 "articles": [{"id": "ORC-BUF-05", "nom": "Enfilade Banco", "qte": 1, "prix": 280000}],
                 "scenario": "timeout_attente",
             },
@@ -141,7 +141,7 @@ class OrcaBackendApiTests(unittest.TestCase):
             "operateur": "wave",
             "montant": 78000,
             "idempotencyKey": "IDEM-UNIQUE-TEST-001",
-            "client": {"nom": "Yao Serge", "telephone": "+225 07 22 33 44"},
+            "client": {"nom": "Yao Serge", "telephone": "+225 07 22 33 44 55"},
             "articles": [{"id": "ORC-LUM-06", "nom": "Lampadaire Lagune", "qte": 1, "prix": 78000}],
             "scenario": "timeout_attente",
         }
@@ -178,7 +178,7 @@ class OrcaBackendApiTests(unittest.TestCase):
                 "canal": "magasin",
                 "operateur": "moov",
                 "montant": 115000,
-                "client": {"nom": "N'Guessan Paul", "telephone": "+225 01 44 55 66"},
+                "client": {"nom": "N'Guessan Paul", "telephone": "+225 01 44 55 66 77"},
                 "articles": [{"id": "ORC-DEC-07", "nom": "Tapis Géométrique", "qte": 1, "prix": 115000}],
                 "scenario": "interruption_reseau",
             },
@@ -237,6 +237,78 @@ class OrcaBackendApiTests(unittest.TestCase):
         html_status, html_text = self._request("GET", "/")
         self.assertEqual(html_status, 200)
         self.assertIn("ORCA DÉCO CI", html_text)
+
+    def test_10_validation_telephone_pays_et_lettres(self):
+        # 1. Rejet des lettres dans le numéro
+        s1, d1 = self._request(
+            "POST",
+            "/api/v1/payments/initiate",
+            {
+                "canal": "en_ligne",
+                "operateur": "mtn",
+                "montant": 50000,
+                "client": {"nom": "Test", "telephone": "+225 05 48 92 11 n"},
+            },
+        )
+        self.assertEqual(s1, 400)
+        self.assertEqual(d1["error"], "INVALID_PHONE_CHARS")
+
+        # 2. Pays non pris en charge (ex: France +33)
+        s2, d2 = self._request(
+            "POST",
+            "/api/v1/payments/initiate",
+            {
+                "canal": "en_ligne",
+                "operateur": "wave",
+                "montant": 50000,
+                "client": {"nom": "Test", "telephone": "+33 6 12 34 56 78"},
+            },
+        )
+        self.assertEqual(s2, 400)
+        self.assertEqual(d2["error"], "UNSUPPORTED_COUNTRY")
+
+        # 3. Opérateur indisponible dans le pays (ex: MTN au Sénégal +221)
+        s3, d3 = self._request(
+            "POST",
+            "/api/v1/payments/initiate",
+            {
+                "canal": "en_ligne",
+                "operateur": "mtn",
+                "montant": 50000,
+                "client": {"nom": "Test", "telephone": "+221 77 123 45 67"},
+            },
+        )
+        self.assertEqual(s3, 400)
+        self.assertEqual(d3["error"], "UNSUPPORTED_OPERATOR_COUNTRY")
+
+        # 4. Mauvais préfixe opérateur en Côte d'Ivoire (07 utilisé pour MTN)
+        s4, d4 = self._request(
+            "POST",
+            "/api/v1/payments/initiate",
+            {
+                "canal": "en_ligne",
+                "operateur": "mtn",
+                "montant": 50000,
+                "client": {"nom": "Test", "telephone": "+225 07 48 92 11 22"},
+            },
+        )
+        self.assertEqual(s4, 400)
+        self.assertEqual(d4["error"], "OPERATOR_PREFIX_MISMATCH")
+
+        # 5. Numéro valide d'un autre pays Mobile Money compatible (Sénégal +221 avec Wave)
+        s5, d5 = self._request(
+            "POST",
+            "/api/v1/payments/initiate",
+            {
+                "canal": "en_ligne",
+                "operateur": "wave",
+                "montant": 50000,
+                "client": {"nom": "Diop Moussa", "telephone": "+221 77 123 45 67"},
+                "scenario": "succes",
+            },
+        )
+        self.assertEqual(s5, 200)
+        self.assertTrue(d5["succes"])
 
 
 if __name__ == "__main__":

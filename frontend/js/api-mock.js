@@ -1,6 +1,6 @@
 /**
  * ORCA Déco CI - Client API Back-End & Repli Simulateur Local
- * Conforme aux exigences RF01 à RF07 et scénarios de test (Slide 12)
+ * Conforme aux exigences RF01 à RF07 du cahier des charges
  */
 
 import { store } from './store.js';

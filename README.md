@@ -1,93 +1,64 @@
-# ORCA Déco CI – Intégration du paiement Mobile Money
+# ORCA Déco CI - Intégration du paiement Mobile Money
 
-Étude et prototype d'intégration du paiement **Mobile Money** au système de gestion de **ORCA Déco CI**, une entreprise de décoration et d'aménagement intérieur.
-
-Projet réalisé dans le cadre du module **Atelier du logiciel** (Licence 3 Génie logiciel).
+Projet réalisé dans le cadre du module **Atelier du logiciel** (Licence 3 Génie logiciel, IIT 2026-2027).
 
 - **Étudiant** : Christ-elisee Sery
 - **Enseignant** : Sedrick Kouagni
-- **Établissement et année** : à  IIT 2026-2027
-- **Entreprise étudiée** : ORCA Déco CI
+- **Entreprise** : ORCA Déco CI (Marcory, Abidjan)
+- **Responsable entreprise** : M. Kore
 
-## Présentation de l'entreprise
+## Contexte et objectif
 
-ORCA Déco CI est une entreprise spécialisée dans la décoration et l'aménagement intérieur. Elle accompagne ses clients dans le choix de produits et de solutions destinés à aménager, équiper et embellir leurs espaces de vie ou de travail. Selon les besoins, les échanges avec les clients portent sur la présentation des produits, les commandes, la facturation, la livraison et le suivi après-vente.
+ORCA Déco CI commercialise du mobilier et des articles de décoration d'intérieur à Marcory (Abidjan), en magasin et à distance. L'entreprise dispose déjà d'outils pour suivre son stock et ses ventes, mais le règlement par Mobile Money n'y est pas encore intégré.
 
-- **Localisation** : Marcory
-- **Responsable** : Mr Kore
-- **Effectif et organisation** : Orca DECO
-- **Logiciel de gestion actuel** : à confirmer
+L'objectif du projet est d'ajouter un module de paiement Mobile Money compatible avec **Wave**, **Orange Money**, **MTN MoMo** et **Moov Money**, sans bouleverser l'organisation existante. Chaque paiement doit être relié à une vente précise et suivi jusqu'à confirmation réelle de l'opérateur.
 
-> **Note :** ces informations sont rédigées à partir des éléments disponibles pour le projet académique. L'historique, le statut juridique, les coordonnées, le catalogue complet et l'organisation interne restent à confirmer auprès d'ORCA Déco CI.
+## Fonctionnalités développées
 
-## Présentation du projet
+- **Vue d'ensemble** : suivi du total encaissé, du nombre de transactions validées, en attente ou échouées, et activité hebdomadaire.
+- **Espace client** : choix de l'opérateur Mobile Money, saisie contrôlée du numéro de téléphone (blocage des lettres, vérification de l'indicatif pays et des préfixes compatibles) et génération du reçu.
+- **Transactions** : historique filtrable par statut, opérateur ou référence, vérification manuelle du statut auprès de l'API (rapprochement) et export CSV.
+- **Rapports** : répartition des encaissements par opérateur.
+- **Back-end Python / SQLite** : API REST (`/api/v1/*`), persistance relationnelle, clé d'idempotence anti-doublon, signature HMAC des webhooks et rejet de tout champ de type code PIN.
 
-### Besoin identifié
+## Profils utilisateurs
 
-Lors de la prise de contact avec l'entreprise, une piste d'amélioration est ressortie : **l'intégration du paiement Mobile Money** au système de gestion existant, pour les achats en ligne et en magasin. L'objectif n'est pas de remplacer le système actuel sans justification, mais d'étudier la faisabilité d'une intégration qui faciliterait le règlement des achats et améliorerait le suivi des transactions.
-
-### Solution envisagée
-
-Une intégration du paiement Mobile Money, qui couvrirait provisoirement :
-
-- le paiement des achats en ligne ;
-- le paiement des achats en magasin ;
-- le suivi du statut des transactions ;
-- l'association de chaque paiement à une vente ;
-- la consultation de l'historique par les personnes autorisées ;
-- la gestion des paiements en attente, échoués ou annulés.
-
-Les opérateurs envisagés sont Orange Money, MTN MoMo, Wave et Moov Money. Leur disponibilité dépendra des services réellement accessibles à l'entreprise, des conditions des opérateurs et des possibilités d'intégration avec le logiciel actuel.
-
-Ce périmètre est une **base de travail provisoire**, à confirmer avec ORCA Déco CI avant toute conception détaillée.
-
-### Utilisateurs
-
-| Profil | Rôle dans la solution |
+| Profil | Rôle |
 |---|---|
-| Client | Règle ses achats par Mobile Money, en ligne ou en magasin |
-| Vendeur | Enregistre la vente et suit le statut du paiement |
-| Responsable | Consulte l'historique des transactions et gère les paiements en attente, échoués ou annulés |
+| Client | Choisit son opérateur et règle sa commande par Mobile Money |
+| Vendeur / Caissier | Enregistre la vente et contrôle la confirmation du paiement dans le système |
+| Responsable | Consulte l'historique, suit les paiements en attente et lance le rapprochement |
 
-### Principes à respecter
+## Technologies retenues
 
-- **Fiabilité** : un paiement n'est considéré comme réussi qu'après confirmation fiable du prestataire.
-- **Sécurité** : les clés d'accès techniques restent côté serveur, et le code PIN Mobile Money du client n'est jamais enregistré par l'application.
-- **Confidentialité** : seules les données nécessaires au projet sont utilisées, avec l'autorisation de l'entreprise.
-- **Compatibilité** : l'intégration au logiciel existant est privilégiée lorsqu'elle est techniquement possible.
-- **Progressivité** : on commence par un scénario pilote et un opérateur accessible en environnement de test, avant d'envisager plusieurs intégrations.
-
-### Technologies
-
-| Couche | Technologie |
-|---|---|
-| Logiciel existant | À confirmer |
-| Back-end | À définir |
-| Base de données | À définir |
-| Passerelle ou API de paiement | À définir (selon les accès disponibles) |
-
-## Informations à confirmer
-
-- le nom et les caractéristiques techniques du logiciel actuel ;
-- la manière dont les paiements sont actuellement gérés ;
-- les comptes marchands et les accès API disponibles ;
-- le parcours souhaité pour les paiements en magasin ;
-- les opérateurs prioritaires ;
-- le périmètre exact du prototype et les critères de validation.
-
-## Liens utiles
-
-- [Cahier des charges](01_Cadrage/Cahier_des_charges_ORCA_Deco_CI.docx)
+- **Front-end** : HTML5, CSS3, JavaScript (modules ES)
+- **Back-end** : Python 3 (serveur HTTP standard, logique passerelle et webhooks)
+- **Base de données** : SQLite (`backend/data/orca_deco.db`)
+- **Tests** : `unittest` (`backend/tests/test_api.py`)
 
 ## Structure du dépôt
 
-```
-ORCA_Deco_CI/
-├── README.md
-├── 01_Cadrage/        # cahier des charges et documents utiles au projet
-└── 02_Modelisation/   # diagrammes de cas d'utilisation, d'activité, de séquence et de classes
+```text
+Amenagement-et-decoration-interieur-/
+├── cadrage/        # Présentation et cahier des charges du projet
+├── modelisation/   # Diagrammes UML (cas d'utilisation, activité, classes, séquence) et maquette Figma
+├── frontend/       # Interface web (HTML, CSS, JS)
+├── backend/        # API REST Python, passerelle Mobile Money, base SQLite et tests
+└── README.md
 ```
 
----
+## Lancer le projet en local
 
-*Document préparé dans le cadre d'un projet académique de Licence 3 Génie logiciel. Il ne remplace pas une description institutionnelle validée par l'entreprise.*
+Depuis la racine du dépôt :
+
+```powershell
+python backend/app.py
+```
+
+Puis ouvrir `http://127.0.0.1:5173` dans un navigateur.
+
+Pour exécuter la suite de tests :
+
+```powershell
+python -m unittest discover -s backend/tests -v
+```

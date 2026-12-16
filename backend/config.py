@@ -65,6 +65,96 @@ STATUTS_VENTE_VALIDES = {"non_payee", "en_attente", "payee", "annulee"}
 OPERATEURS_VALIDES = {"wave", "orange", "mtn", "moov"}
 CANAUX_VALIDES = {"en_ligne", "magasin"}
 
+# Pays couverts par au moins un des opérateurs Mobile Money (Wave, Orange Money, MTN MoMo, Moov Money)
+MOBILE_MONEY_COUNTRIES = {
+    "+225": {
+        "iso": "CI",
+        "nom": "Côte d'Ivoire",
+        "digits": [10],
+        "mobile_prefixes": ("01", "05", "07"),
+        "operateurs": {"wave", "orange", "mtn", "moov"},
+        "operator_prefixes": {
+            "orange": ("07",),
+            "mtn": ("05",),
+            "moov": ("01",),
+            "wave": ("01", "05", "07"),
+        },
+        "exemple": "07 48 92 11 22",
+    },
+    "+221": {
+        "iso": "SN",
+        "nom": "Sénégal",
+        "digits": [9],
+        "mobile_prefixes": ("70", "75", "76", "77", "78"),
+        "operateurs": {"wave", "orange"},
+        "exemple": "77 123 45 67",
+    },
+    "+223": {
+        "iso": "ML",
+        "nom": "Mali",
+        "digits": [8],
+        "mobile_prefixes": ("5", "6", "7", "8", "9"),
+        "operateurs": {"orange", "moov", "wave"},
+        "exemple": "70 12 34 56",
+    },
+    "+226": {
+        "iso": "BF",
+        "nom": "Burkina Faso",
+        "digits": [8],
+        "mobile_prefixes": ("0", "5", "6", "7"),
+        "operateurs": {"orange", "moov", "wave"},
+        "exemple": "70 12 34 56",
+    },
+    "+229": {
+        "iso": "BJ",
+        "nom": "Bénin",
+        "digits": [10],
+        "mobile_prefixes": ("01",),
+        "operateurs": {"mtn", "moov"},
+        "exemple": "01 97 12 34 56",
+    },
+    "+228": {
+        "iso": "TG",
+        "nom": "Togo",
+        "digits": [8],
+        "mobile_prefixes": ("7", "9"),
+        "operateurs": {"moov"},
+        "exemple": "90 12 34 56",
+    },
+    "+224": {
+        "iso": "GN",
+        "nom": "Guinée",
+        "digits": [9],
+        "mobile_prefixes": ("6",),
+        "operateurs": {"orange", "mtn"},
+        "exemple": "62 12 34 56 7",
+    },
+    "+237": {
+        "iso": "CM",
+        "nom": "Cameroun",
+        "digits": [9],
+        "mobile_prefixes": ("6",),
+        "operateurs": {"orange", "mtn"},
+        "exemple": "67 12 34 56 7",
+    },
+    "+227": {
+        "iso": "NE",
+        "nom": "Niger",
+        "digits": [8],
+        "mobile_prefixes": ("8", "9"),
+        "operateurs": {"moov"},
+        "exemple": "90 12 34 56",
+    },
+    "+242": {
+        "iso": "CG",
+        "nom": "Congo",
+        "digits": [9],
+        "mobile_prefixes": ("04", "05", "06"),
+        "operateurs": {"mtn"},
+        "exemple": "06 12 34 56 7",
+    },
+}
+
 OPERATEURS_META = [
     {
         "id": "wave",

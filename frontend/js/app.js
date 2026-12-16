@@ -1,16 +1,16 @@
 /**
- * ORCA DÉCO CI - Contrôleur Principal (Conforme à la Maquette Figma)
- * Projet L3 Génie Logiciel - Atelier du logiciel
+ * ORCA Déco CI - Contrôleur principal de l'interface
  */
 
 import { store } from './store.js';
 import { apiMock, SCENARIOS_SIMULATION } from './api-mock.js';
+import { PAYS_MOBILE_MONEY } from './data.js';
 
 export const formatFCFA = (valeur) => {
   return new Intl.NumberFormat('fr-FR').format(valeur) + ' FCFA';
 };
 
-class FigmaAppController {
+class OrcaAppController {
   constructor() {
     this.pageActive = 'overview';
     this.operateurActif = 'wave';
@@ -77,20 +77,21 @@ class FigmaAppController {
       });
     });
 
-    // Réinitialisation rapide
-    if (this.btnQuickReset) {
-      this.btnQuickReset.addEventListener('click', async () => {
+    // Raccourci clavier discret (Alt + R) pour réinitialiser la base de démonstration
+    document.addEventListener('keydown', async (e) => {
+      if (e.altKey && (e.key === 'r' || e.key === 'R')) {
+        e.preventDefault();
+        if (!confirm('Réinitialiser les données de démonstration ?')) return;
         await store.reinitialiserDonnees();
         if (store.backendConnecte) {
           await apiMock.chargerScenarioServeur();
           await apiMock.chargerLogsServeur();
         }
         this.render();
-        alert('Données réinitialisées au modèle initial !');
-      });
-    }
+      }
+    });
 
-    // Sélection des opérateurs dans l'espace client (Figma)
+    // Sélection des opérateurs dans l'espace client
     const opCards = document.querySelectorAll('.operator-option-card');
     opCards.forEach(card => {
       card.addEventListener('click', () => {
@@ -98,8 +99,12 @@ class FigmaAppController {
         card.classList.add('selected');
         this.operateurActif = card.dataset.op;
         this.mettreAJourBoutonPaiement();
+        this.validerTelephoneEnDirect();
       });
     });
+
+    // Initialisation du sélecteur de pays Mobile Money & restriction stricte chiffres
+    this.initialiserChampTelephone();
 
     // Soumission du paiement
     const btnSubmit = document.getElementById('btnSubmitPayment');
@@ -151,8 +156,8 @@ class FigmaAppController {
         subtitle: "Analyse des performances et ventilation par opérateur"
       },
       simulator: {
-        title: "Simulateur API (L3)",
-        subtitle: "Validation académique des critères d'acceptation (Slide 12)"
+        title: "Simulateur passerelle",
+        subtitle: "Tests des différents retours opérateur"
       }
     };
 
@@ -278,6 +283,143 @@ class FigmaAppController {
     this.mettreAJourBoutonPaiement();
   }
 
+  initialiserChampTelephone() {
+    const select = document.getElementById('checkoutCountrySelect');
+    const input = document.getElementById('checkoutPhoneInput');
+    if (!select || !input) return;
+
+    select.innerHTML = PAYS_MOBILE_MONEY.map(p =>
+      `<option value="${p.dial}">${p.drapeau} ${p.iso} ${p.dial}</option>`
+    ).join('');
+    select.value = '+225';
+
+    const formaterChiffres = (chiffres, maxLen) => {
+      const coupe = chiffres.slice(0, maxLen);
+      return coupe.replace(/(\d{2})(?=\d)/g, '$1 ').trim();
+    };
+
+    const nettoyerEtFormater = () => {
+      const pays = this.getPaysSelectionne();
+      const maxDigits = Math.max(...pays.digits);
+      const chiffres = input.value.replace(/\D/g, '');
+      const formate = formaterChiffres(chiffres, maxDigits);
+      if (input.value !== formate) {
+        input.value = formate;
+      }
+      this.validerTelephoneEnDirect();
+    };
+
+    // Bloquer strictement toute saisie de lettre ou caractère non numérique au clavier
+    input.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const touchesAutorisees = [
+        'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+        'Tab', 'Home', 'End', 'Enter'
+      ];
+      if (touchesAutorisees.includes(e.key)) return;
+      if (!/^\d$/.test(e.key)) {
+        e.preventDefault();
+      }
+    });
+
+    input.addEventListener('input', nettoyerEtFormater);
+    input.addEventListener('paste', () => setTimeout(nettoyerEtFormater, 0));
+
+    select.addEventListener('change', () => {
+      const pays = this.getPaysSelectionne();
+      const maxDigits = Math.max(...pays.digits);
+      input.placeholder = pays.exemple;
+      input.maxLength = maxDigits + Math.floor((maxDigits - 1) / 2);
+      this.mettreAJourCompatibiliteOperateurs(pays);
+      nettoyerEtFormater();
+    });
+
+    const paysInitial = this.getPaysSelectionne();
+    this.mettreAJourCompatibiliteOperateurs(paysInitial);
+    this.validerTelephoneEnDirect();
+  }
+
+  getPaysSelectionne() {
+    const dial = document.getElementById('checkoutCountrySelect')?.value || '+225';
+    return PAYS_MOBILE_MONEY.find(p => p.dial === dial) || PAYS_MOBILE_MONEY[0];
+  }
+
+  mettreAJourCompatibiliteOperateurs(pays) {
+    document.querySelectorAll('.operator-option-card').forEach(card => {
+      const op = card.dataset.op;
+      const disponible = pays.operateurs.includes(op);
+      card.classList.toggle('unavailable', !disponible);
+      card.title = disponible
+        ? `${op.toUpperCase()} disponible en ${pays.nom}`
+        : `${op.toUpperCase()} indisponible pour ${pays.nom} (${pays.dial})`;
+    });
+  }
+
+  validerTelephoneEnDirect() {
+    const input = document.getElementById('checkoutPhoneInput');
+    const group = document.getElementById('checkoutPhoneGroup');
+    const feedback = document.getElementById('checkoutPhoneFeedback');
+    if (!input || !group || !feedback) return { valide: true };
+
+    const pays = this.getPaysSelectionne();
+    const raw = input.value;
+
+    if (/[a-zA-ZÀ-ÿ]/.test(raw)) {
+      const err = 'Les lettres sont interdites dans le numéro de téléphone.';
+      this._appliquerEtatTelephone(group, feedback, false, err);
+      return { valide: false, erreur: err };
+    }
+
+    const chiffres = raw.replace(/\D/g, '');
+    const op = this.operateurActif;
+
+    if (!chiffres) {
+      const err = `Saisissez un numéro ${pays.nom} (${pays.dial}), ex : ${pays.exemple}.`;
+      this._appliquerEtatTelephone(group, feedback, false, err);
+      return { valide: false, erreur: err };
+    }
+
+    if (!pays.operateurs.includes(op)) {
+      const dispo = pays.operateurs.map(o => o.toUpperCase()).join(', ');
+      const err = `${op.toUpperCase()} n'est pas disponible pour ${pays.nom} (${pays.dial}). Opérateurs disponibles : ${dispo}.`;
+      this._appliquerEtatTelephone(group, feedback, false, err);
+      return { valide: false, erreur: err };
+    }
+
+    if (!pays.digits.includes(chiffres.length)) {
+      const attendu = pays.digits.join('/');
+      const err = `Numéro incomplet pour ${pays.nom} (${pays.dial}) : ${attendu} chiffres requis (ex : ${pays.exemple}).`;
+      this._appliquerEtatTelephone(group, feedback, false, err);
+      return { valide: false, erreur: err };
+    }
+
+    const prefixOk = pays.mobilePrefixes.some(pref => chiffres.startsWith(pref));
+    if (!prefixOk) {
+      const err = `Préfixe mobile invalide pour ${pays.nom} (${pays.dial}). Préfixes valides : ${pays.mobilePrefixes.join(', ')}.`;
+      this._appliquerEtatTelephone(group, feedback, false, err);
+      return { valide: false, erreur: err };
+    }
+
+    const opPrefixes = pays.operatorPrefixes?.[op];
+    if (opPrefixes && !opPrefixes.some(pref => chiffres.startsWith(pref))) {
+      const err = `En ${pays.nom}, un numéro ${op.toUpperCase()} doit commencer par ${opPrefixes.join(' ou ')}.`;
+      this._appliquerEtatTelephone(group, feedback, false, err);
+      return { valide: false, erreur: err };
+    }
+
+    const okMsg = `Numéro ${pays.nom} (${pays.dial}) valide pour ${op.toUpperCase()}.`;
+    this._appliquerEtatTelephone(group, feedback, true, okMsg);
+    return { valide: true, numeroComplet: `${pays.dial} ${input.value.trim()}` };
+  }
+
+  _appliquerEtatTelephone(group, feedback, valide, message) {
+    group.classList.toggle('is-valid', valide);
+    group.classList.toggle('is-invalid', !valide);
+    feedback.classList.toggle('valid', valide);
+    feedback.classList.toggle('error', !valide);
+    feedback.textContent = message;
+  }
+
   mettreAJourBoutonPaiement() {
     const btn = document.getElementById('btnSubmitPayment');
     if (!btn) return;
@@ -294,7 +436,12 @@ class FigmaAppController {
 
   // --- TRAITEMENT DU PAIEMENT (BOUTIQUE / ESPACE CLIENT) ---
   async lancerPaiement() {
-    const tel = document.getElementById('checkoutPhoneInput')?.value || '07 00 00 00';
+    const validation = this.validerTelephoneEnDirect();
+    if (!validation.valide) {
+      document.getElementById('checkoutPhoneInput')?.focus();
+      return;
+    }
+
     const btn = document.getElementById('btnSubmitPayment');
     if (btn) {
       btn.disabled = true;
@@ -307,7 +454,7 @@ class FigmaAppController {
       montant: this.montantCommande,
       client: {
         nom: 'Client ORCA',
-        telephone: '+225 ' + tel,
+        telephone: validation.numeroComplet,
         adresse: 'Marcory Zone 4, Abidjan'
       },
       operateur: this.operateurActif,
@@ -337,7 +484,7 @@ class FigmaAppController {
         <div style="text-align: center;">
           <img src="assets/logo_orca_deco.png" alt="ORCA DÉCO" style="height: 46px; margin-bottom: 14px; object-fit: contain;" />
           <div style="width: 44px; height: 44px; background: #ecfdf5; color: #059669; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 12px; font-size: 1.3rem;">
-            ✓
+            &#10003;
           </div>
           <h3 style="font-size: 1.25rem; font-weight: 800; margin-bottom: 6px;">Paiement confirmé !</h3>
           <p style="font-size: 0.85rem; color: #6b7280; margin-bottom: 20px;">
@@ -362,7 +509,7 @@ class FigmaAppController {
 
           <div style="display: flex; gap: 10px;">
             <button class="btn btn-black" style="flex: 1;" onclick="window.print()">
-              🖨️ Imprimer le reçu
+              Imprimer le reçu
             </button>
             <button class="btn btn-white" onclick="document.getElementById('resultModal').classList.remove('active')">
               Fermer
@@ -373,8 +520,8 @@ class FigmaAppController {
     } else if (res.attente) {
       body.innerHTML = `
         <div style="text-align: center;">
-          <div style="width: 52px; height: 52px; background: #fffbeb; color: #d97706; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; font-size: 1.5rem;">
-            ⏳
+          <div style="width: 52px; height: 52px; background: #fffbeb; color: #d97706; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; font-size: 1.3rem; font-weight: 700;">
+            ...
           </div>
           <h3 style="font-size: 1.25rem; font-weight: 800; margin-bottom: 6px; color: #b45309;">Paiement conservé EN ATTENTE</h3>
           <p style="font-size: 0.85rem; color: #4b5563; margin-bottom: 18px;">
@@ -405,17 +552,20 @@ class FigmaAppController {
         });
       }, 0);
     } else {
+      const refText = transaction?.refVente
+        ? `Règle RF04 : La vente <strong>${transaction.refVente}</strong> reste non payée et aucun article n'a été décompté.`
+        : `Veuillez corriger les informations saisies avant de relancer le paiement.`;
       body.innerHTML = `
         <div style="text-align: center;">
           <div style="width: 52px; height: 52px; background: #fef2f2; color: #dc2626; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; font-size: 1.5rem;">
-            ✕
+            &times;
           </div>
           <h3 style="font-size: 1.25rem; font-weight: 800; margin-bottom: 6px; color: #b91c1c;">Paiement non finalisé</h3>
           <p style="font-size: 0.85rem; color: #4b5563; margin-bottom: 20px;">
             ${res.erreur || 'L’opération a été refusée ou interrompue.'}
           </p>
           <div style="background: #fef2f2; border: 1px solid #fee2e2; border-radius: 8px; padding: 12px; font-size: 0.8rem; color: #991b1b; text-align: left; margin-bottom: 20px;">
-            Règle RF04 : La vente <strong>${transaction.refVente}</strong> reste non payée et aucun article n'a été décompté.
+            ${refText}
           </div>
           <button class="btn btn-black" style="width: 100%;" onclick="document.getElementById('resultModal').classList.remove('active')">
             Compris
@@ -427,7 +577,7 @@ class FigmaAppController {
     modal.classList.add('active');
   }
 
-  // --- HISTORIQUE TRANSACTIONS (PAGE 3 FIGMA) ---
+  // Historique des transactions
   renderTransactions() {
     const tbody = document.getElementById('fullTransactionsTableBody');
     if (!tbody) return;
@@ -549,7 +699,7 @@ class FigmaAppController {
     document.body.removeChild(a);
   }
 
-  // --- RAPPORTS (PAGE 4 FIGMA) ---
+  // Rapports par opérateur
   renderRapports() {
     const kpis = store.getKPIs();
     const total = kpis.totalEncaisse || 0;
@@ -607,7 +757,7 @@ class FigmaAppController {
       },
       {
         id: SCENARIOS_SIMULATION.DOUBLON_IDEMPOTENCE,
-        name: 'Scénario 4 : Doublon / Idempotence (Critère Slide 12)',
+        name: 'Scénario 4 : Doublon / Idempotence (RF02)',
         desc: 'Deux requêtes identiques. La transaction n’est pas débitée 2 fois.'
       },
       {
@@ -666,7 +816,7 @@ class FigmaAppController {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  const app = new FigmaAppController();
+  const app = new OrcaAppController();
   app.init();
   window.orcaApp = app;
 });

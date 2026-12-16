@@ -11,9 +11,7 @@
 
   <div class="app-layout">
 
-    <!-- ====================================================================
-         BARRE LATÉRALE (SIDEBAR FIGMA)
-         ==================================================================== -->
+    <!-- Barre latérale -->
     <aside class="sidebar">
       <div class="sidebar-header">
         <div class="sidebar-brand-box">
@@ -41,11 +39,6 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
           <span>Rapports</span>
         </button>
-
-        <button class="nav-link" data-page="simulator" style="margin-top: 10px; border-top: 1px solid #1e293b; padding-top: 14px;">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-          <span>Simulateur API (L3)</span>
-        </button>
       </nav>
 
       <div class="sidebar-footer">
@@ -57,9 +50,7 @@
       </div>
     </aside>
 
-    <!-- ====================================================================
-         CONTENU PRINCIPAL (MAIN WRAPPER)
-         ==================================================================== -->
+    <!-- Zone principale -->
     <div class="main-wrapper">
 
       <!-- Barre Supérieure -->
@@ -68,25 +59,14 @@
           <h2 id="topBarTitle">Vue d'ensemble</h2>
           <p id="topBarSubtitle">Suivi des encaissements Mobile Money pour ORCA Déco Marcory</p>
         </div>
-        <div class="top-bar-right">
-          <span id="backendStatusBadge" style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; color: #059669; background: #ecfdf5; padding: 4px 10px; border-radius: 9999px; font-weight: 600;">
-            <span style="width: 6px; height: 6px; border-radius: 50%; background: #10b981;"></span>
-            Système connecté (Marcory)
-          </span>
-          <button id="btnQuickReset" class="btn btn-white" style="font-size: 0.78rem; padding: 6px 12px;">
-            Réinitialiser démo
-          </button>
-        </div>
       </header>
 
       <!-- Zone de Page -->
       <main class="main-content">
 
-        <!-- ================================================================
-             PAGE 1 : VUE D'ENSEMBLE (SCREEN 1 FIGMA)
-             ================================================================ -->
+        <!-- Vue d'ensemble -->
         <section id="page-overview" class="page-view active">
-          <!-- 4 Cartes KPI (Figma) -->
+          <!-- Indicateurs principaux -->
           <div class="kpi-row">
             <div class="kpi-box">
               <div class="kpi-box-title">Transactions totales</div>
@@ -138,7 +118,7 @@
               </div>
             </div>
 
-            <!-- Activité Récente (Graphique Barres Figma) -->
+            <!-- Graphique d'activité -->
             <div class="card activity-card">
               <h3>Activité récente</h3>
               <p style="font-size: 0.78rem; color: #6b7280; margin-bottom: 14px;">Volume hebdomadaire de transactions</p>
@@ -182,11 +162,8 @@
           </div>
         </section>
 
-        <!-- ================================================================
-             PAGE 2 : ESPACE CLIENT (CHECKOUT SCREEN 2 FIGMA)
-             ================================================================ -->
+        <!-- Espace client -->
         <section id="page-checkout" class="page-view">
-          <!-- Bandeau Sombre Figma -->
           <div class="checkout-header-banner">
             <h2>Finalisez votre commande</h2>
             <p>Réglez vos achats d'aménagement et décoration en toute sécurité via Mobile Money.</p>
@@ -252,15 +229,25 @@
               <!-- Saisie Téléphone -->
               <div>
                 <div class="section-label">2. Numéro de téléphone Mobile Money</div>
-                <div class="input-group-phone">
+                <div class="input-group-phone" id="checkoutPhoneGroup">
                   <div class="phone-prefix">
-                    <span>🇨🇮</span>
-                    <span>+225</span>
+                    <select id="checkoutCountrySelect" class="phone-country-select" aria-label="Indicatif pays Mobile Money">
+                      <option value="+225">🇨🇮 CI +225</option>
+                    </select>
                   </div>
-                  <input type="tel" id="checkoutPhoneInput" class="phone-input" value="07 48 92 11" placeholder="07 00 00 00" />
+                  <input
+                    type="tel"
+                    inputmode="numeric"
+                    autocomplete="tel-national"
+                    id="checkoutPhoneInput"
+                    class="phone-input"
+                    value="07 48 92 11 22"
+                    placeholder="07 48 92 11 22"
+                    maxlength="14"
+                  />
                 </div>
-                <div style="font-size: 0.75rem; color: #6b7280; margin-top: 6px;">
-                  Le numéro associé à votre compte de paiement Mobile Money.
+                <div id="checkoutPhoneFeedback" class="phone-feedback">
+                  Le numéro associé à votre compte de paiement Mobile Money (chiffres uniquement).
                 </div>
               </div>
 
@@ -284,13 +271,12 @@
                 </div>
               </div>
 
-              <!-- Bouton de Paiement Noir Style Figma -->
               <button id="btnSubmitPayment" class="btn btn-black" style="padding: 14px; font-size: 1rem; width: 100%;">
                 Payer 387 000 FCFA avec Wave
               </button>
             </div>
 
-            <!-- Colonne Droite : Détails de la Réservation (Figma) -->
+            <!-- Détails de la réservation -->
             <div class="card order-details-card">
               <div>
                 <h3>Détails de la réservation</h3>
@@ -321,9 +307,7 @@
           </div>
         </section>
 
-        <!-- ================================================================
-             PAGE 3 : TRANSACTIONS (SCREEN 3 FIGMA)
-             ================================================================ -->
+        <!-- Historique des transactions -->
         <section id="page-transactions" class="page-view">
           <div class="transactions-filter-strip">
             <div class="search-input-box">
@@ -375,12 +359,9 @@
           </div>
         </section>
 
-        <!-- ================================================================
-             PAGE 4 : RAPPORTS (SCREEN 4 FIGMA)
-             ================================================================ -->
+        <!-- Rapports -->
         <section id="page-reports" class="page-view">
           <div class="reports-layout">
-            <!-- 4 KPI Box (Figma) -->
             <div class="kpi-row">
               <div class="kpi-box">
                 <div class="kpi-box-title">Total Encaissé</div>
@@ -404,7 +385,7 @@
               </div>
             </div>
 
-            <!-- Répartition par Opérateur avec barres de progression Figma -->
+            <!-- Répartition par opérateur -->
             <div class="card">
               <h3 style="font-size: 1.05rem; font-weight: 700; margin-bottom: 20px;">Répartition par opérateur</h3>
 
@@ -451,15 +432,13 @@
           </div>
         </section>
 
-        <!-- ================================================================
-             PAGE 5 : SIMULATEUR API (SOUTENANCE L3)
-             ================================================================ -->
+        <!-- Simulateur de passerelle -->
         <section id="page-simulator" class="page-view">
           <div class="simulator-layout">
             <div class="card">
-              <h3 style="font-size: 1.05rem; font-weight: 700; margin-bottom: 6px;">Scénarios de test académiques</h3>
+              <h3 style="font-size: 1.05rem; font-weight: 700; margin-bottom: 6px;">Scénarios de test passerelle</h3>
               <p style="font-size: 0.78rem; color: #6b7280; margin-bottom: 18px;">
-                Permet de tester les critères d'acceptation du cahier des charges (Slide 12).
+                Permet de vérifier les différents retours possibles de l'opérateur Mobile Money.
               </p>
 
               <div class="scenario-list" id="simScenarioList">
@@ -483,9 +462,7 @@
     </div>
   </div>
 
-  <!-- ====================================================================
-       MODALE DE CONFIRMATION / REÇU
-       ==================================================================== -->
+  <!-- Modale de résultat / reçu -->
   <div class="modal-overlay" id="resultModal">
     <div class="modal-card">
       <div id="resultModalBody">

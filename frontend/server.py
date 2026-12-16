@@ -32,13 +32,9 @@ def main():
         print("Impossible de démarrer le serveur sur les ports testés.")
         sys.exit(1)
 
-    print(f"\n=======================================================")
-    print(f"  ORCA Déco CI - Front-End Intégration Mobile Money")
-    print(f"  Projet L3 Génie Logiciel - IIT 2026-2027")
-    print(f"=======================================================")
-    print(f"  Serveur en cours d'exécution sur :")
-    print(f"  👉 http://localhost:{port}")
-    print(f"  Appuyez sur Ctrl+C pour arrêter le serveur.\n")
+    print(f"\nORCA Déco CI - Serveur statique front-end")
+    print(f"Serveur actif sur : http://localhost:{port}")
+    print(f"Ctrl+C pour arrêter.\n")
 
     try:
         server.serve_forever()

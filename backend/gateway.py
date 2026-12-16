@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import json
 import random
+import re
 import time
 from pathlib import Path
 from typing import Any, Optional
@@ -21,6 +22,7 @@ from .config import (
     CANAUX_VALIDES,
     FORBIDDEN_SECRET_FIELDS,
     INTERNAL_WEBHOOK_SECRET,
+    MOBILE_MONEY_COUNTRIES,
     OPERATEURS_VALIDES,
     PROVIDER_CREDENTIALS,
 )
@@ -80,6 +82,110 @@ def _contains_forbidden_secret(data: Any) -> Optional[str]:
             if nested:
                 return nested
     return None
+
+
+def validate_mobile_money_phone(telephone: str, operateur: str) -> str:
+    """
+    Valide strictement le numéro Mobile Money :
+    - Aucune lettre tolérée.
+    - Doit correspondre à un pays disposant d'Orange Money, Wave, MTN MoMo ou Moov Money.
+    - Doit respecter la longueur, les préfixes mobiles du pays et la compatibilité opérateur.
+    """
+    raw = str(telephone or "").strip()
+    if not raw:
+        raise PaymentValidationError(
+            "Le numéro de téléphone Mobile Money est obligatoire.",
+            status_code=400,
+            code_erreur="MISSING_PHONE_NUMBER",
+        )
+
+    if re.search(r"[a-zA-ZÀ-ÿ]", raw):
+        raise PaymentValidationError(
+            "Le numéro de téléphone ne doit contenir aucune lettre.",
+            status_code=400,
+            code_erreur="INVALID_PHONE_CHARS",
+        )
+
+    # Autoriser uniquement +, chiffres, espaces, tirets et points
+    if not re.fullmatch(r"\+?[\d\s.\-]+", raw):
+        raise PaymentValidationError(
+            "Le numéro de téléphone contient des caractères non autorisés.",
+            status_code=400,
+            code_erreur="INVALID_PHONE_CHARS",
+        )
+
+    compact = re.sub(r"[\s.\-]+", "", raw)
+    if compact.startswith("00"):
+        compact = "+" + compact[2:]
+
+    if not compact.startswith("+"):
+        raise PaymentValidationError(
+            "Veuillez préciser l'indicatif du pays (ex: +225 pour la Côte d'Ivoire).",
+            status_code=400,
+            code_erreur="UNSUPPORTED_COUNTRY",
+        )
+
+    matched_dial = None
+    for dial_code in sorted(MOBILE_MONEY_COUNTRIES.keys(), key=len, reverse=True):
+        if compact.startswith(dial_code):
+            matched_dial = dial_code
+            break
+
+    if not matched_dial:
+        supported_list = ", ".join(
+            f"{info['nom']} ({code})" for code, info in MOBILE_MONEY_COUNTRIES.items()
+        )
+        raise PaymentValidationError(
+            f"Pays non pris en charge pour le paiement Mobile Money. Pays compatibles : {supported_list}.",
+            status_code=400,
+            code_erreur="UNSUPPORTED_COUNTRY",
+        )
+
+    country = MOBILE_MONEY_COUNTRIES[matched_dial]
+    local_digits = compact[len(matched_dial):]
+
+    if not local_digits.isdigit():
+        raise PaymentValidationError(
+            "Le numéro local ne doit contenir que des chiffres.",
+            status_code=400,
+            code_erreur="INVALID_PHONE_CHARS",
+        )
+
+    if len(local_digits) not in country["digits"]:
+        expected = "/".join(str(d) for d in country["digits"])
+        raise PaymentValidationError(
+            f"Numéro invalide pour {country['nom']} ({matched_dial}) : {expected} chiffres requis (ex: {country['exemple']}).",
+            status_code=400,
+            code_erreur="INVALID_PHONE_LENGTH",
+        )
+
+    if not local_digits.startswith(country["mobile_prefixes"]):
+        prefixes = ", ".join(country["mobile_prefixes"])
+        raise PaymentValidationError(
+            f"Préfixe mobile invalide pour {country['nom']} ({matched_dial}). Préfixes acceptés : {prefixes}.",
+            status_code=400,
+            code_erreur="INVALID_PHONE_PREFIX",
+        )
+
+    if operateur not in country["operateurs"]:
+        avail = ", ".join(sorted(country["operateurs"]))
+        raise PaymentValidationError(
+            f"L'opérateur {operateur.upper()} n'est pas disponible pour {country['nom']} ({matched_dial}). Opérateurs disponibles : {avail}.",
+            status_code=400,
+            code_erreur="UNSUPPORTED_OPERATOR_COUNTRY",
+        )
+
+    op_prefixes = country.get("operator_prefixes", {}).get(operateur)
+    if op_prefixes and not local_digits.startswith(op_prefixes):
+        expected_p = " ou ".join(op_prefixes)
+        raise PaymentValidationError(
+            f"En {country['nom']}, un numéro {operateur.upper()} doit commencer par {expected_p}.",
+            status_code=400,
+            code_erreur="OPERATOR_PREFIX_MISMATCH",
+        )
+
+    grouped = " ".join(local_digits[i : i + 2] for i in range(0, len(local_digits), 2))
+    return f"{matched_dial} {grouped}"
 
 
 def _generate_refs(operateur: str) -> tuple[str, str, str, str]:
@@ -253,7 +359,7 @@ def initiate_payment(body: dict[str, Any], db_path: Optional[Path] = None) -> di
 
     client_in = body.get("client") or {}
     client_nom = str(client_in.get("nom") or "Client Anonyme ORCA").strip()
-    client_tel = str(client_in.get("telephone") or "+225 07 00 00 00").strip()
+    client_tel = validate_mobile_money_phone(client_in.get("telephone") or "", operateur)
     client_adresse = str(client_in.get("adresse") or "Marcory, Abidjan").strip()
     articles = body.get("articles") or []
     vendeur = str(

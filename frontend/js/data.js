@@ -4,6 +4,115 @@
  * Entreprise étudiée : ORCA Déco CI (Marcory, Abidjan)
  */
 
+export const PAYS_MOBILE_MONEY = [
+  {
+    dial: '+225',
+    iso: 'CI',
+    drapeau: '🇨🇮',
+    nom: "Côte d'Ivoire",
+    digits: [10],
+    mobilePrefixes: ['01', '05', '07'],
+    operateurs: ['wave', 'orange', 'mtn', 'moov'],
+    operatorPrefixes: {
+      orange: ['07'],
+      mtn: ['05'],
+      moov: ['01'],
+      wave: ['01', '05', '07']
+    },
+    exemple: '07 48 92 11 22'
+  },
+  {
+    dial: '+221',
+    iso: 'SN',
+    drapeau: '🇸🇳',
+    nom: 'Sénégal',
+    digits: [9],
+    mobilePrefixes: ['70', '75', '76', '77', '78'],
+    operateurs: ['wave', 'orange'],
+    exemple: '77 12 34 56 7'
+  },
+  {
+    dial: '+223',
+    iso: 'ML',
+    drapeau: '🇲🇱',
+    nom: 'Mali',
+    digits: [8],
+    mobilePrefixes: ['5', '6', '7', '8', '9'],
+    operateurs: ['orange', 'moov', 'wave'],
+    exemple: '70 12 34 56'
+  },
+  {
+    dial: '+226',
+    iso: 'BF',
+    drapeau: '🇧🇫',
+    nom: 'Burkina Faso',
+    digits: [8],
+    mobilePrefixes: ['0', '5', '6', '7'],
+    operateurs: ['orange', 'moov', 'wave'],
+    exemple: '70 12 34 56'
+  },
+  {
+    dial: '+229',
+    iso: 'BJ',
+    drapeau: '🇧🇯',
+    nom: 'Bénin',
+    digits: [10],
+    mobilePrefixes: ['01'],
+    operateurs: ['mtn', 'moov'],
+    exemple: '01 97 12 34 56'
+  },
+  {
+    dial: '+228',
+    iso: 'TG',
+    drapeau: '🇹🇬',
+    nom: 'Togo',
+    digits: [8],
+    mobilePrefixes: ['7', '9'],
+    operateurs: ['moov'],
+    exemple: '90 12 34 56'
+  },
+  {
+    dial: '+224',
+    iso: 'GN',
+    drapeau: '🇬🇳',
+    nom: 'Guinée',
+    digits: [9],
+    mobilePrefixes: ['6'],
+    operateurs: ['orange', 'mtn'],
+    exemple: '62 12 34 56 7'
+  },
+  {
+    dial: '+237',
+    iso: 'CM',
+    drapeau: '🇨🇲',
+    nom: 'Cameroun',
+    digits: [9],
+    mobilePrefixes: ['6'],
+    operateurs: ['orange', 'mtn'],
+    exemple: '67 12 34 56 7'
+  },
+  {
+    dial: '+227',
+    iso: 'NE',
+    drapeau: '🇳🇪',
+    nom: 'Niger',
+    digits: [8],
+    mobilePrefixes: ['8', '9'],
+    operateurs: ['moov'],
+    exemple: '90 12 34 56'
+  },
+  {
+    dial: '+242',
+    iso: 'CG',
+    drapeau: '🇨🇬',
+    nom: 'Congo',
+    digits: [9],
+    mobilePrefixes: ['04', '05', '06'],
+    operateurs: ['mtn'],
+    exemple: '06 12 34 56 7'
+  }
+];
+
 export const OPERATEURS = [
   {
     id: 'wave',
@@ -195,7 +304,7 @@ export const TRANSACTIONS_INITIALES = [
     montant: 485000,
     client: {
       nom: 'Kouamé Jean-Marc',
-      telephone: '+225 07 48 92 11',
+      telephone: '+225 07 48 92 11 22',
       adresse: 'Cocody Danga, Villa 14, Abidjan'
     },
     operateur: 'wave',
@@ -221,7 +330,7 @@ export const TRANSACTIONS_INITIALES = [
     montant: 165000,
     client: {
       nom: 'Mme Bamba Fatou',
-      telephone: '+225 07 09 33 22',
+      telephone: '+225 07 09 33 22 10',
       adresse: 'Marcory Zone 4, Résidence Marina'
     },
     operateur: 'orange',
@@ -247,7 +356,7 @@ export const TRANSACTIONS_INITIALES = [
     montant: 85000,
     client: {
       nom: 'Soro Bakary',
-      telephone: '+225 05 55 12 89',
+      telephone: '+225 05 55 12 89 01',
       adresse: 'Treichville Arras'
     },
     operateur: 'mtn',
@@ -273,7 +382,7 @@ export const TRANSACTIONS_INITIALES = [
     montant: 280000,
     client: {
       nom: 'Diallo Aïcha',
-      telephone: '+225 01 22 88 44',
+      telephone: '+225 01 22 88 44 00',
       adresse: 'Plateau Dokui, Rue des Jardins'
     },
     operateur: 'moov',
@@ -298,7 +407,7 @@ export const TRANSACTIONS_INITIALES = [
     montant: 395000,
     client: {
       nom: 'Dr Konan Yao',
-      telephone: '+225 07 11 44 99',
+      telephone: '+225 07 11 44 99 55',
       adresse: 'Marcory Résidentiel'
     },
     operateur: 'wave',
