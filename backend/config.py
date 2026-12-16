@@ -11,6 +11,28 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = BASE_DIR.parent
+
+
+def _load_local_dotenv() -> None:
+    """Charge `.env` en local hors tests unitaires (Vercel utilise ses propres env vars)."""
+    if os.environ.get("VERCEL") or os.environ.get("ORCA_TESTING"):
+        return
+    env_path = PROJECT_ROOT / ".env"
+    if not env_path.is_file():
+        return
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        raw = line.strip()
+        if not raw or raw.startswith("#") or "=" not in raw:
+            continue
+        key, val = raw.split("=", 1)
+        key = key.strip()
+        val = val.strip().strip('"').strip("'")
+        if key:
+            os.environ.setdefault(key, val)
+
+
+_load_local_dotenv()
+
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
 DATA_DIR = BASE_DIR / "data"
 IS_SERVERLESS = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))

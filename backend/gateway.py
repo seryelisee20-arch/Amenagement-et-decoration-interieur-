@@ -646,6 +646,7 @@ def _try_create_paystack_checkout(
         headers={
             "Authorization": f"Bearer {PAYSTACK_SECRET_KEY}",
             "Content-Type": "application/json",
+            "User-Agent": "ORCA-Deco-CI/1.0",
         },
         method="POST",
     )
@@ -1383,7 +1384,10 @@ def _verify_paystack_transaction(
     url = f"{PAYSTACK_BASE_URL}/transaction/verify/{reference}"
     req = urllib.request.Request(
         url,
-        headers={"Authorization": f"Bearer {PAYSTACK_SECRET_KEY}"},
+        headers={
+            "Authorization": f"Bearer {PAYSTACK_SECRET_KEY}",
+            "User-Agent": "ORCA-Deco-CI/1.0",
+        },
         method="GET",
     )
     with urllib.request.urlopen(req, timeout=10) as resp:
@@ -1493,6 +1497,53 @@ def reconcile_payment(paiement_id: str, db_path: Optional[Path] = None) -> dict[
     """
     tx = get_transaction(paiement_id, db_path=db_path)
     if not tx:
+        if PAYSTACK_SECRET_KEY:
+            try:
+                verified_status, verify_data = _verify_paystack_transaction(
+                    reference=paiement_id,
+                    paiement_id=paiement_id,
+                    ref_vente=paiement_id,
+                    expected_amount=0,
+                    db_path=db_path,
+                )
+                if verified_status == "reussi":
+                    nested = verify_data.get("data") if isinstance(verify_data.get("data"), dict) else {}
+                    meta = nested.get("metadata") if isinstance(nested.get("metadata"), dict) else {}
+                    amount_fcfa = int(nested.get("amount") or 0) // 100
+                    reconstructed_tx = {
+                        "id": meta.get("paiement_id") or paiement_id,
+                        "refVente": meta.get("ref_vente") or paiement_id,
+                        "canal": "en_ligne",
+                        "date": utc_now_iso(),
+                        "montant": amount_fcfa,
+                        "client": {
+                            "id": "CLI-PAYSTACK",
+                            "nom": meta.get("client_nom") or "Client ORCA",
+                            "telephone": meta.get("client_tel") or "Paystack Mobile Money",
+                            "adresse": "Abidjan",
+                        },
+                        "operateur": meta.get("operateur") or "wave",
+                        "refExterne": nested.get("reference") or paiement_id,
+                        "statut": "reussi",
+                        "statutVente": "payee",
+                        "codeReponse": "200_PAYSTACK_SUCCESS",
+                        "idempotencyKey": f"IDEM-{paiement_id}",
+                        "articles": [],
+                        "vendeur": "Espace Client ORCA Déco",
+                        "logs": [{"heure": local_time_hms(), "message": "Paiement vérifié auprès de Paystack."}],
+                    }
+                    return {
+                        "reponse": {
+                            "operator_ref": reconstructed_tx["refExterne"],
+                            "verified_status": "reussi",
+                            "statut_vente": "payee",
+                            "amount": amount_fcfa,
+                            "matched": True,
+                        },
+                        "transaction": reconstructed_tx,
+                    }
+            except Exception:
+                pass
         raise PaymentValidationError(
             f"Référence inconnue '{paiement_id}'. Aucune vente modifiée.",
             status_code=404,

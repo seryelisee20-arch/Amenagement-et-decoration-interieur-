@@ -12,12 +12,15 @@ Couvre les critères d'acceptation du cahier des charges :
 """
 
 import json
+import os
 import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+os.environ.setdefault("ORCA_TESTING", "1")
 
 from backend.app import create_server
 from backend.db import get_transaction, list_products
