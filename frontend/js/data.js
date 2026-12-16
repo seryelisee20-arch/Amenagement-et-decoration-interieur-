@@ -345,11 +345,11 @@ export const TRANSACTIONS_INITIALES = [
     montant: 280000,
     client: {
       nom: 'Diallo Aïcha',
-      telephone: '+225 01 22 88 44 00',
+      telephone: '+225 07 22 88 44 00',
       adresse: 'Plateau Dokui, Rue des Jardins'
     },
-    operateur: 'moov',
-    refExterne: 'MOV-TX-3382910',
+    operateur: 'orange',
+    refExterne: 'ORA-TX-3382910',
     statut: 'en_attente',
     codeReponse: '202_PENDING_CLIENT_ACTION',
     articles: [
@@ -358,7 +358,7 @@ export const TRANSACTIONS_INITIALES = [
     vendeur: 'Boutique Web ORCA Déco',
     logs: [
       { heure: '07:30:15', message: 'Commande en ligne passée' },
-      { heure: '07:30:20', message: 'Push Moov Money émis vers le numéro client' },
+      { heure: '07:30:20', message: 'Demande Orange Money émise vers le numéro client' },
       { heure: '07:30:22', message: 'Statut conservé EN ATTENTE - Rapprochement ultérieur requis' }
     ]
   },
