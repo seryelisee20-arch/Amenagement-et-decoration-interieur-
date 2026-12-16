@@ -785,7 +785,7 @@ class OrcaAppController {
   }
 
   initialiserTerminalLogs() {
-    apiMock.logRequete('INIT', 'https://api.orcadeco.ci/v1/gateway', { etablissement: 'IIT 2026-2027', marcory: true }, { operateurs: ['Wave', 'Orange', 'MTN', 'Moov'] }, 200);
+    apiMock.logRequete('INIT', 'https://api.orcadeco.ci/v1/gateway', { boutique: 'ORCA Déco Marcory', actif: true }, { operateurs: ['Wave', 'Orange', 'MTN', 'Moov'] }, 200);
   }
 
   renderAllTerminalLogs(logs) {

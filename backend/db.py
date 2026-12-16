@@ -328,7 +328,7 @@ def init_db(db_path: Optional[Path] = None, force_reset: bool = False) -> None:
             """INSERT INTO audit_logs (type_evenement, method, endpoint, payload_json, response_json, code_http, heure, message, date_creation)
                VALUES ('API_LOG', 'INIT', 'https://api.orcadeco.ci/v1/gateway', ?, ?, 200, ?, ?, ?)""",
             (
-                json.dumps({"etablissement": "IIT 2026-2027", "marcory": True}),
+                json.dumps({"boutique": "ORCA Déco Marcory", "actif": True}),
                 json.dumps({"operateurs": ["Wave", "Orange", "MTN", "Moov"], "bdd": "SQLite prête"}),
                 local_time_hms(),
                 "Passerelle back-end initialisée avec succès",
