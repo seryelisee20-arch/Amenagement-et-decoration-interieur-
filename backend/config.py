@@ -20,6 +20,9 @@ DB_PATH = Path(os.environ.get("ORCA_DB_PATH", _DEFAULT_DB))
 SERVER_HOST = os.environ.get("ORCA_HOST", "127.0.0.1")
 SERVER_PORT = int(os.environ.get("ORCA_PORT", "5173"))
 
+# Numéro marchand / bénéficiaire Wave pour les règlements Wave CI
+WAVE_BENEFICIARY_PHONE = os.environ.get("WAVE_BENEFICIARY_PHONE", "+225 05 74 13 88 72")
+
 # Clés API et secrets techniques (côté serveur uniquement, environnement sandbox par défaut)
 PROVIDER_CREDENTIALS = {
     "wave": {
@@ -167,6 +170,7 @@ OPERATEURS_META = [
         "codeUssd": "N/A (App ou QR)",
         "delaiEstime": "3 à 6 secondes",
         "frais": "1%",
+        "beneficiaryPhone": WAVE_BENEFICIARY_PHONE,
         "actif": True,
     },
     {

@@ -328,6 +328,31 @@ class OrcaBackendApiTests(unittest.TestCase):
             v_server.shutdown()
             v_server.server_close()
 
+    def test_12_wave_beneficiary_number(self):
+        op_status, op_data = self._request("GET", "/api/v1/operators")
+        self.assertEqual(op_status, 200)
+        wave_meta = next(o for o in op_data["operators"] if o["id"] == "wave")
+        self.assertEqual(wave_meta["beneficiaryPhone"], "+225 05 74 13 88 72")
+
+        p_status, p_data = self._request(
+            "POST",
+            "/api/v1/payments/initiate",
+            {
+                "canal": "en_ligne",
+                "operateur": "wave",
+                "montant": 387000,
+                "client": {"nom": "Client ORCA", "telephone": "+225 07 48 92 11 22"},
+                "scenario": "timeout_attente",
+            },
+        )
+        self.assertEqual(p_status, 202)
+        self.assertEqual(p_data["beneficiaire"], "+225 05 74 13 88 72")
+        tx_id = p_data["transaction"]["id"]
+
+        r_status, r_data = self._request("POST", f"/api/v1/payments/{tx_id}/reconcile")
+        self.assertEqual(r_status, 200)
+        self.assertEqual(r_data["transaction"]["statut"], "reussi")
+
 
 if __name__ == "__main__":
     unittest.main()

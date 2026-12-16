@@ -113,6 +113,8 @@ export const PAYS_MOBILE_MONEY = [
   }
 ];
 
+export const WAVE_BENEFICIARY_PHONE = '+225 05 74 13 88 72';
+
 export const OPERATEURS = [
   {
     id: 'wave',
@@ -122,13 +124,14 @@ export const OPERATEURS = [
     couleurTexte: '#052b3b',
     couleurSecondaire: '#001833',
     prefixeDefaut: '07',
+    beneficiaryPhone: WAVE_BENEFICIARY_PHONE,
     modes: ['qr_code', 'push_notification'],
     codeUssd: 'N/A (App ou QR)',
     delaiEstime: '3 à 6 secondes',
     frais: '1%',
     tauxSuccesHistorique: '99.1%',
-    description: 'Paiement sans frais supplémentaires par QR Code instantané ou notification push Wave.',
-    instructions: 'Scannez le QR Code avec votre application Wave ou acceptez la notification sur votre mobile.'
+    description: 'Paiement vers le +225 05 74 13 88 72 par QR Code ou transfert Wave.',
+    instructions: 'Envoyez le montant exact sur le numéro Wave +225 05 74 13 88 72 ou scannez le QR Code.'
   },
   {
     id: 'orange',

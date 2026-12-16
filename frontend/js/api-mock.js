@@ -4,6 +4,7 @@
  */
 
 import { store } from './store.js';
+import { WAVE_BENEFICIARY_PHONE } from './data.js';
 
 const API_BASE = window.location.protocol.startsWith('http') ? '/api/v1' : '';
 
@@ -87,7 +88,8 @@ class ApiMobileMoneyClient {
   /**
    * RF02 & RF04 : Initialisation et exécution via l'API Back-End SQLite
    */
-  async soumettrePaiement({ canal, montant, client, operateur, articles, vendeur }) {
+  async soumettrePaiement({ canal, montant, client, operateur, articles, vendeur, scenarioOverride = null }) {
+    const scenario = scenarioOverride || this.scenarioActif;
     if (store.backendConnecte && API_BASE) {
       const res = await fetch(`${API_BASE}/payments/initiate`, {
         method: 'POST',
@@ -99,7 +101,7 @@ class ApiMobileMoneyClient {
           operateur,
           articles,
           vendeur,
-          scenario: this.scenarioActif
+          scenario
         })
       });
 
@@ -116,14 +118,19 @@ class ApiMobileMoneyClient {
         erreur: data.erreur || data.message,
         code: data.code || res.status,
         reponse: data.reponse,
+        beneficiaire: data.beneficiaire || (operateur === 'wave' ? WAVE_BENEFICIARY_PHONE : null),
         transaction: data.transaction
       };
     }
 
     // Repli hors-ligne local si le serveur Python n'est pas lancé
     const transaction = store.creerTransaction({ canal, montant, client, operateur, articles, vendeur });
-    const res = await this.initierPaiementLocal(transaction);
-    return { ...res, transaction };
+    const res = await this.initierPaiementLocal(transaction, scenario);
+    return {
+      ...res,
+      beneficiaire: operateur === 'wave' ? WAVE_BENEFICIARY_PHONE : null,
+      transaction
+    };
   }
 
   async initierPaiementLocal(transaction, scenarioForce = null) {

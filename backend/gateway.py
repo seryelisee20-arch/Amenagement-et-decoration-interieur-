@@ -25,6 +25,7 @@ from .config import (
     MOBILE_MONEY_COUNTRIES,
     OPERATEURS_VALIDES,
     PROVIDER_CREDENTIALS,
+    WAVE_BENEFICIARY_PHONE,
 )
 from .db import (
     get_connection,
@@ -469,32 +470,42 @@ def initiate_payment(body: dict[str, Any], db_path: Optional[Path] = None) -> di
                VALUES (?, ?, ?, ?, 'en_attente', ?, '202_PENDING', ?, ?, ?)""",
             (paiement_id, vente_id, operateur, montant, ref_externe, idem_key, now_iso, now_iso),
         )
+        beneficiaire = WAVE_BENEFICIARY_PHONE if operateur == "wave" else None
+        step_msg = f"Demande de paiement émise ({montant:,} FCFA via {operateur.upper()})".replace(",", " ")
+        if beneficiaire:
+            step_msg += f" vers {beneficiaire}"
         _record_tx_step(
             conn,
             paiement_id,
             ref_vente,
-            f"Demande de paiement émise ({montant:,} FCFA via {operateur.upper()})".replace(",", " "),
+            step_msg,
         )
+        req_payload = {
+            "internal_reference": ref_vente,
+            "payment_id": paiement_id,
+            "amount": montant,
+            "currency": "XOF",
+            "client_msisdn": client_tel,
+            "idempotency_key": idem_key,
+        }
+        if beneficiaire:
+            req_payload["beneficiary_msisdn"] = beneficiaire
         _record_api_log(
             conn,
             "POST",
             provider_url,
-            {
-                "internal_reference": ref_vente,
-                "payment_id": paiement_id,
-                "amount": montant,
-                "currency": "XOF",
-                "client_msisdn": client_tel,
-                "idempotency_key": idem_key,
-            },
-            {"status": "PENDING_USER_AUTH", "operator_ref": ref_externe},
+            req_payload,
+            {"status": "PENDING_USER_AUTH", "operator_ref": ref_externe, **({"beneficiary_msisdn": beneficiaire} if beneficiaire else {})},
             202,
             paiement_id=paiement_id,
             ref_vente=ref_vente,
         )
 
     # 3) Résolution selon le scénario prestataire actif
-    return _resolve_gateway_scenario(paiement_id, ref_vente, ref_externe, operateur, montant, scenario, provider_url, db_path)
+    res = _resolve_gateway_scenario(paiement_id, ref_vente, ref_externe, operateur, montant, scenario, provider_url, db_path)
+    if operateur == "wave":
+        res["beneficiaire"] = WAVE_BENEFICIARY_PHONE
+    return res
 
 
 def _resolve_gateway_scenario(
@@ -536,6 +547,8 @@ def _resolve_gateway_scenario(
             "currency": "XOF",
             "timestamp": utc_now_iso(),
         }
+        if operateur == "wave":
+            webhook_payload["beneficiary_msisdn"] = WAVE_BENEFICIARY_PHONE
         signature = sign_webhook_payload(json.dumps(webhook_payload, sort_keys=True).encode("utf-8"))
         with get_connection(db_path) as conn:
             _record_api_log(
