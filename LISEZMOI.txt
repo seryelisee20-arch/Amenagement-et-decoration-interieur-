@@ -1,0 +1,7 @@
+ORCA Deco CI - Paiement Mobile Money
+
+Pour lancer le projet en local :
+python backend/app.py
+
+Lien d'acces local :
+http://127.0.0.1:5173
