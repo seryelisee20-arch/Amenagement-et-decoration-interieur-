@@ -425,6 +425,12 @@ class OrcaAppController {
     const btn = document.getElementById('btnSubmitPayment');
     if (!btn) return;
 
+    const inputTel = document.getElementById('checkoutPhoneInput');
+    if (!inputTel) {
+      btn.textContent = `Payer ${formatFCFA(this.montantCommande)} via FineoPay`;
+      return;
+    }
+
     const nomOp = {
       wave: 'Wave',
       orange: 'Orange Money',
@@ -437,16 +443,21 @@ class OrcaAppController {
 
   // --- TRAITEMENT DU PAIEMENT (BOUTIQUE / ESPACE CLIENT) ---
   async lancerPaiement() {
-    const validation = this.validerTelephoneEnDirect();
-    if (!validation.valide) {
-      document.getElementById('checkoutPhoneInput')?.focus();
-      return;
+    const hasPhoneInput = Boolean(document.getElementById('checkoutPhoneInput'));
+    let telephoneClient = '';
+    if (hasPhoneInput) {
+      const validation = this.validerTelephoneEnDirect();
+      if (!validation.valide) {
+        document.getElementById('checkoutPhoneInput')?.focus();
+        return;
+      }
+      telephoneClient = validation.numeroComplet;
     }
 
     const btn = document.getElementById('btnSubmitPayment');
     if (btn) {
       btn.disabled = true;
-      btn.textContent = 'Traitement de la transaction...';
+      btn.textContent = 'Redirection vers FineoPay...';
     }
 
     const useHostedCheckout = apiMock.scenarioActif === SCENARIOS_SIMULATION.SUCCES;
@@ -458,7 +469,7 @@ class OrcaAppController {
       montant: this.montantCommande,
       client: {
         nom: 'Client ORCA',
-        telephone: validation.numeroComplet,
+        telephone: telephoneClient,
         adresse: 'Marcory Zone 4, Abidjan'
       },
       operateur: this.operateurActif,

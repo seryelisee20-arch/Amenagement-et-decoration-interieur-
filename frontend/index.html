@@ -170,84 +170,26 @@
           </div>
 
           <div class="checkout-layout-grid">
-            <!-- Colonne Gauche : Formulaire de Paiement -->
+            <!-- Colonne Gauche : Paiement unique via FineoPay -->
             <div class="card checkout-form-section">
-              <!-- Choix de l'Opérateur -->
               <div>
-                <div class="section-label">1. Choisissez un moyen de paiement</div>
-                <div class="operator-options-list">
-                  <!-- Wave -->
-                  <div class="operator-option-card selected" data-op="wave">
-                    <div class="op-left-info">
-                      <div class="op-icon-badge op-icon-wave">W</div>
-                      <div>
-                        <div class="op-text-title">Wave</div>
-                        <div class="op-text-desc">Paiement par application Wave ou QR Code</div>
-                      </div>
-                    </div>
-                    <div class="custom-radio"></div>
+                <div class="section-label">1. Règlement Mobile Money via FineoPay</div>
+                <div style="background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 12px; padding: 16px;">
+                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; flex-wrap: wrap;">
+                    <strong style="font-size: 0.96rem; color: #0f172a;">Passerelle FineoPay sécurisée</strong>
+                    <span style="font-size: 0.72rem; font-weight: 700; color: #0369a1; background: #e0f2fe; padding: 4px 10px; border-radius: 999px;">
+                      Une seule saisie
+                    </span>
                   </div>
-
-                  <!-- Orange Money -->
-                  <div class="operator-option-card" data-op="orange">
-                    <div class="op-left-info">
-                      <div class="op-icon-badge op-icon-orange">OM</div>
-                      <div>
-                        <div class="op-text-title">Orange Money</div>
-                        <div class="op-text-desc">Validation via #144# ou notification mobile Orange</div>
-                      </div>
-                    </div>
-                    <div class="custom-radio"></div>
+                  <p style="font-size: 0.84rem; color: #475569; line-height: 1.45; margin-bottom: 14px;">
+                    Vous choisirez votre opérateur et saisirez votre numéro Mobile Money directement sur la page FineoPay après validation du panier.
+                  </p>
+                  <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                    <span class="op-icon-badge op-icon-wave" style="width: auto; padding: 0 10px; font-size: 0.75rem;">Wave</span>
+                    <span class="op-icon-badge op-icon-orange" style="width: auto; padding: 0 10px; font-size: 0.75rem;">Orange Money</span>
+                    <span class="op-icon-badge op-icon-mtn" style="width: auto; padding: 0 10px; font-size: 0.75rem;">MTN MoMo</span>
+                    <span class="op-icon-badge op-icon-moov" style="width: auto; padding: 0 10px; font-size: 0.75rem;">Moov Money</span>
                   </div>
-
-                  <!-- MTN MoMo -->
-                  <div class="operator-option-card" data-op="mtn">
-                    <div class="op-left-info">
-                      <div class="op-icon-badge op-icon-mtn">MTN</div>
-                      <div>
-                        <div class="op-text-title">MTN Mobile Money</div>
-                        <div class="op-text-desc">Débit direct sécurisé sur compte MTN MoMo (*133#)</div>
-                      </div>
-                    </div>
-                    <div class="custom-radio"></div>
-                  </div>
-
-                  <!-- Moov Money -->
-                  <div class="operator-option-card" data-op="moov">
-                    <div class="op-left-info">
-                      <div class="op-icon-badge op-icon-moov">MOV</div>
-                      <div>
-                        <div class="op-text-title">Moov Money</div>
-                        <div class="op-text-desc">Paiement direct Moov Money Côte d'Ivoire (*155#)</div>
-                      </div>
-                    </div>
-                    <div class="custom-radio"></div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Saisie Téléphone -->
-              <div>
-                <div class="section-label">2. Numéro de téléphone Mobile Money</div>
-                <div class="input-group-phone" id="checkoutPhoneGroup">
-                  <div class="phone-prefix">
-                    <select id="checkoutCountrySelect" class="phone-country-select" aria-label="Indicatif pays Mobile Money">
-                      <option value="+225">🇨🇮 CI +225</option>
-                    </select>
-                  </div>
-                  <input
-                    type="tel"
-                    inputmode="numeric"
-                    autocomplete="tel-national"
-                    id="checkoutPhoneInput"
-                    class="phone-input"
-                    value="07 48 92 11 22"
-                    placeholder="07 48 92 11 22"
-                    maxlength="14"
-                  />
-                </div>
-                <div id="checkoutPhoneFeedback" class="phone-feedback">
-                  Le numéro associé à votre compte de paiement Mobile Money (chiffres uniquement).
                 </div>
               </div>
 
@@ -272,7 +214,7 @@
               </div>
 
               <button id="btnSubmitPayment" class="btn btn-black" style="padding: 14px; font-size: 1rem; width: 100%;">
-                Payer 387 000 FCFA avec Wave
+                Payer 387 000 FCFA via FineoPay
               </button>
             </div>
 

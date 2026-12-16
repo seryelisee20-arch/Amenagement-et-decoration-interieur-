@@ -479,7 +479,7 @@ class OrcaBackendApiTests(unittest.TestCase):
                 "canal": "en_ligne",
                 "operateur": "wave",
                 "montant": 387000,
-                "client": {"nom": "Client ORCA", "telephone": "+225 07 48 92 11 22"},
+                "client": {"nom": "Client ORCA", "telephone": ""},
                 "scenario": "timeout_attente",
                 "useHostedCheckout": True,
             },
@@ -491,6 +491,7 @@ class OrcaBackendApiTests(unittest.TestCase):
             "https://app.fineopay.com/studio_christ__HI3/christ_elisee_IIY/checkout",
         )
         self.assertEqual(p_data["transaction"]["statut"], "en_attente")
+        self.assertEqual(p_data["transaction"]["client"]["telephone"], "Saisi sur FineoPay")
 
 
 if __name__ == "__main__":

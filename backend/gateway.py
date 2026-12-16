@@ -372,7 +372,11 @@ def initiate_payment(body: dict[str, Any], db_path: Optional[Path] = None) -> di
 
     client_in = body.get("client") or {}
     client_nom = str(client_in.get("nom") or "Client Anonyme ORCA").strip()
-    client_tel = validate_mobile_money_phone(client_in.get("telephone") or "", operateur)
+    raw_tel = str(client_in.get("telephone") or "").strip()
+    if bool(body.get("useHostedCheckout")) and not raw_tel:
+        client_tel = "Saisi sur FineoPay"
+    else:
+        client_tel = validate_mobile_money_phone(raw_tel, operateur)
     client_adresse = str(client_in.get("adresse") or "Marcory, Abidjan").strip()
     articles = body.get("articles") or []
     vendeur = str(
